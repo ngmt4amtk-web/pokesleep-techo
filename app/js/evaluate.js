@@ -3,6 +3,7 @@ import { fastTeamValue } from './team.js';
 import { recipeLevel } from './cooking.js';
 import { recipeLevelBonus } from './vendor/nitoyon-engine.js';
 
+const upperCache=new WeakMap();
 const genres={'カレー':'curry','サラダ':'salad','デザート':'dessert'};
 export function ingredientPrices(data,settings={}) {
  const genre=genres[settings.genre]||settings.genre||'curry',pot=Number(settings.potSize)||57;
@@ -25,9 +26,12 @@ export function evaluateIndividual(p,data,settings={}) {
  const converted=toPokemonIv(p,data);
  const common={decision:p.decision??'auto'};
  if(!converted.iv)return {...common,status:'unknown',label:null,reason:converted.reason};
- if(converted.missingSlots.length)return {...common,status:'needs-ingredients',label:null,missingSlots:converted.missingSlots,reason:'食材の並びを入れると判定します'};
+ if(converted.missingSlots.length)return {...common,status:'needs-ingredients',label:null,missingSlots:converted.missingSlots,reason:'食材の並びを入れると目安が出ます'};
  const species=data.pokemon.find(s=>s.nameJa===p.species||s.key===p.species);
  const level=Math.max(1,Math.min(100,Math.floor(Number(settings.targetLevel)||60)));
+ const missingLevels=data.meta.subskillUnlockLevels.filter((lv,i)=>lv<=level&&!data.meta.subskills.some(s=>s.nameJa===p.subskills?.[i]||s.key===p.subskills?.[i]));
+ if(missingLevels.length)return {...common,status:'needs-subskills',label:null,reason:`サブスキル（${missingLevels.map(lv=>'Lv'+lv).join('・')}）を入れると目安が出ます`};
+ if(!data.meta.natures.some(n=>n.nameJa===p.nature||n.key===p.nature))return {...common,status:'needs-nature',label:null,reason:'せいかくを入れると目安が出ます'};
  const config={...settings,targetLevelOverride:level,evolved:true};
  const prices=ingredientPrices(data,settings),reference=referenceMembers(data,level);
  const baseline=fastTeamValue(reference,data,config,prices).total;
@@ -46,13 +50,19 @@ export function evaluateIndividual(p,data,settings={}) {
  const neutral=value({...p,nature:'まじめ',subskills:[]}).value;
  const skills={berry:['Berry Finding S','Helping Bonus','Helping Speed M','Helping Speed S'],ingredient:['Ingredient Finder M','Ingredient Finder S','Helping Speed M','Helping Speed S','Helping Bonus'],skill:['Skill Trigger M','Skill Trigger S','Helping Speed M','Helping Speed S','Helping Bonus']};
  const templates=species.specialty==='all'?Object.values(skills):[skills[species.specialty]||skills.skill];
- let upper=0;
+ let cache=upperCache.get(data);if(!cache)upperCache.set(data,cache=new Map());
+ const cacheKey=JSON.stringify([species.key,level,settings]);
+ let upper=cache.get(cacheKey)??0;
+ if(!cache.has(cacheKey)){
  for(const template of templates)for(const nature of data.meta.natures)for(const ingredients of patterns){
   const subskills=template.map(key=>data.meta.subskills.find(x=>x.key===key)?.nameJa||'');
-  upper=Math.max(upper,value({...p,ingredients,nature:nature.nameJa,subskills}).value);
+  upper=Math.max(upper,value({species:species.nameJa,level,skillLevel:8,ingredients,nature:nature.nameJa,subskills}).value);
  }
+ cache.set(cacheKey,upper);
+ }
+ const patternGapPercent=ranked[0].value?(current.value/ranked[0].value-1)*100:0;
  const neutralPercent=neutral?(current.value/neutral-1)*100:0, upperPercent=upper?current.value/upper*100:0;
  const label=upperPercent>=85?'育てる価値が高い':upperPercent>=70?'ふつう':'控えめ';
- const reason=`食材の並びは${patterns.length}通り中${patternRank}位。サブスキルとせいかくで${neutralPercent>=0?'+':''}${Math.round(neutralPercent)}%。この種の上限の${Math.round(upperPercent)}%。`+(p.shiny&&label==='控えめ'?'色違いとして残すかは別に選べます。':'');
- return {...common,status:'evaluated',label,reason,targetLevel:level,patternRank,patternCount:patterns.length,neutralPercent,upperPercent,value:current.value,ownValue:current.own,supportValue:current.support,upperValue:upper};
+ const reason=`食材の並びは${patterns.length}通り中${patternRank}位（最良との差 ${patternGapPercent.toFixed(1)}%）。サブスキルとせいかくで${neutralPercent>=0?'+':''}${Math.round(neutralPercent)}%。この種の上限の${Math.round(upperPercent)}%。`+(p.shiny&&label==='控えめ'?'色違いとして残すかは別に選べます。':'');
+ return {...common,status:'evaluated',label,reason,targetLevel:level,patternRank,patternGapPercent,patternCount:patterns.length,neutralPercent,upperPercent,value:current.value,ownValue:current.own,supportValue:current.support,upperValue:upper};
 }

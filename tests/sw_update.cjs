@@ -1,4 +1,4 @@
-const {webkit}=require('playwright');
+const {webkit}=require('./browser.cjs');
 const http=require('node:http');
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -35,7 +35,7 @@ const server=http.createServer(async(req,res)=>{
  await page.reload({waitUntil:'networkidle'});
  assert.ok(await page.evaluate(()=>!!navigator.serviceWorker.controller));
  assert.deepEqual(await page.evaluate(()=>caches.keys()),['pokesleep-nana-v3']);
- const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('pokesleep-nana:v1')));
+ const state=(key='pokesleep-nana:v1')=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
  const nickname='更新前に登録';
  await page.locator('[data-action=add]').click();
  await page.locator('#species-search').fill('ピカチュウ');
@@ -55,12 +55,10 @@ const server=http.createServer(async(req,res)=>{
  assert.match(await page.locator('#update-alert').innerText(),/新しい版があります.*押すと更新/);
  await Promise.all([page.waitForEvent('load'),page.locator('#update-alert').click()]);
  await page.waitForLoadState('networkidle');
- const after=await state();
- const migrated={...before,rev:1};
- if(Object.hasOwn(after.settings,'selectedMembers')){
-  migrated.settings={...before.settings,selectedMembers:[]};
- }
- assert.deepEqual(after,migrated);
+ const after=await state('pokesleep-techo:v1');
+ assert.deepEqual(await state(),before,'前の鍵を変更しない');
+ assert.equal(after.app,'pokesleep-techo');
+ assert.deepEqual(after.pokemon,before.pokemon);assert.deepEqual(after.logs,before.logs);
  await page.locator('.box-list').getByText(nickname,{exact:true}).waitFor();
  assert.deepEqual(await page.evaluate(()=>caches.keys()),[require('fs').readFileSync(require('path').join(__dirname,'..','app','sw.js'),'utf8').match(/const CACHE='([^']+)'/)[1]]);
  const updatedSpecies=await page.evaluate(async()=>{
@@ -69,5 +67,10 @@ const server=http.createServer(async(req,res)=>{
  });
  assert.equal(updatedSpecies,'ピカチュウ（Low Key・データ未確定）');
  assert.equal(await page.locator('#update-alert').isHidden(),true);
- console.log('sw_update: 690a506→更新帯→押下再読み込み・登録データ保持 exit 0');
+ const coreFiles=['engine','cooking','evaluate','team','worker','vendor/nitoyon-engine'];
+ for(const file of coreFiles)assert.ok(await page.evaluate(async file=>!!await caches.match('./js/'+file+'.js'),file),`先読みされた計算モジュール ${file}`);
+ await page.locator('[data-tab=calc]').click();await page.locator('#weekly-menu tbody tr').nth(20).waitFor({timeout:30000});
+ assert.equal(await page.locator('#weekly-menu tbody tr').count(),21,'更新後のWorkerと献立が動く');
+
+ console.log('サービスワーカー更新: 690a506→更新帯→押下再読み込み・登録データ保持 exit 0');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(browser)await browser.close();server.close();});

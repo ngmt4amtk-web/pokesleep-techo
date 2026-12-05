@@ -82,9 +82,19 @@ const soloHealer=weekTotal([healer],data,settings,{beamWidth:12}).total,soloAtta
 const box40=[...Array.from({length:39},(_,i)=>({...attacker,uid:`候補${i}`})),healer];
 const r40=recommendTeams(box40,data,settings,{timeBudgetMs:1,seed:3});assert.equal(r40[0].candidateCount,40);assert.equal(new Set(r40[0].candidateUids).size,40);assert.ok(r40[0].members.includes(healer));
 const repeat=recommendTeams(box,data,settings,{seed:12});assert.deepEqual(recommended,repeat);outputs.push(recommended,r40);check(8,`10体252組の最良${exhaustive.toFixed(1)}と一致。単体6位/40位の回復役を採用。40体全員候補。同seedで一致`);
-const a=evaluateIndividual(p,data,settings),b=evaluateIndividual({...p,ingredients:['あまいミツ','あんみんトマト','ほっこりポテト']},data,settings);
-assert.notEqual(a.reason,b.reason);assert.equal(evaluateIndividual({...p,ingredients:[]},data,settings).label,null);assert.equal(evaluateIndividual({...p,species:'不明'},data,settings).status,'unknown');assert.equal(evaluateIndividual({...p,decision:'残す'},data,settings).decision,'残す');assert.ok(/食材の並びは.*通り中.*位。サブスキルとせいかくで.*%。この種の上限の.*%/.test(a.reason));
-const shiny=evaluateIndividual({...p,shiny:true},data,settings);assert.equal(shiny.label,a.label);
+const complete={...p,subskills:['食材確率アップM','食材確率アップS','おてつだいスピードM']};
+const a=evaluateIndividual(complete,data,settings),b=evaluateIndividual({...complete,ingredients:['あまいミツ','あんみんトマト','ほっこりポテト']},data,settings);
+assert.notEqual(a.reason,b.reason);assert.equal(evaluateIndividual({...p,ingredients:[]},data,settings).label,null);assert.equal(evaluateIndividual({...p,species:'不明'},data,settings).status,'unknown');assert.equal(evaluateIndividual({...p,decision:'残す'},data,settings).decision,'残す');assert.ok(/食材の並びは.*通り中.*位.*。サブスキルとせいかくで.*%。この種の上限の.*%/.test(a.reason));
+const shiny=evaluateIndividual({...complete,shiny:true},data,settings);assert.equal(shiny.label,a.label);
+assert.equal(evaluateIndividual(p,data,settings).status,'needs-subskills');
+assert.equal(evaluateIndividual({...complete,nature:''},data,settings).status,'needs-nature');
+assert.equal(evaluateIndividual({...complete,subskills:[]},data,settings).reason,'サブスキル（Lv10・Lv25・Lv50）を入れると目安が出ます');
+assert.ok(a.patternGapPercent<=0);assert.match(a.reason,/最良との差/);
+assert.equal(a.upperValue,evaluateIndividual({...complete,level:90,skillLevel:7,nature:'いじっぱり',shiny:true},data,settings).upperValue);
+const cachedStart=performance.now();evaluateIndividual(complete,data,settings);const cachedMs=performance.now()-cachedStart;assert.ok(cachedMs<30,`上限を使い回した1体 ${cachedMs.toFixed(1)}ms`);
+const evaluations60=Array.from({length:60},(_,i)=>({...complete,uid:`目安${i}`,nature:data.meta.natures[i%data.meta.natures.length].nameJa}));
+const evalStart=performance.now();evaluations60.forEach(p=>evaluateIndividual(p,data,settings));const evalElapsed=performance.now()-evalStart;assert.ok(evalElapsed<2000,`60体の目安 ${evalElapsed.toFixed(1)}ms`);
+check('9速度',`上限を使い回した1体 ${cachedMs.toFixed(1)}ms、同種60体 ${evalElapsed.toFixed(1)}ms`);
 outputs.push(a,b,shiny);check(9,`並び変更で理由が変化（${a.patternRank}位/${b.patternRank}位）。未入力は目安なし、本人評価を保存`);
 const box60=data.pokemon.filter(s=>s.freq).slice(0,60).map((s,i)=>mon(s.nameJa,{uid:`速度${i}`,level:30,skillLevel:1}));
 const start=performance.now(),r60=recommendTeams(box60,data,settings,{seed:7});const elapsed=performance.now()-start;assert.ok(elapsed<8000,`60体の計算が${elapsed.toFixed(0)}ms`);assert.equal(r60[0].candidateCount,60);outputs.push(r60);check(10,`異なる60種・Lv30 ${elapsed.toFixed(0)}ms < 8000ms`);
@@ -96,4 +106,34 @@ for(const species of data.pokemon.filter(s=>s.freq)){
  speciesCount++;
 }
 outputs.forEach(x=>finite(x));check(11,`${speciesCount}種のfast/preciseを含め、変換・産出・料理・編成・個体の返り値にNaN/Infinityなし`);
+
+// 12. 献立は実際の編成でも「高い順」を下回らない（乱数の種つきで30編成×3種類×2つの始め方）。
+{
+ let r=7;const rnd=()=>{r=(Math.imul(r,1664525)+1013904223)>>>0;return r/4294967296;};
+ const usable=data.pokemon.filter(s=>s.freq>0&&s.ingredients?.length);
+ let wins=0,ties=0,cases=0,maxGain=0;
+ for(let k=0;k<30;k++){
+  const team=Array.from({length:5},(_,i)=>{const s=usable[Math.floor(rnd()*usable.length)];const pick=slot=>{const o=s.ingredients.filter(x=>x[`c${slot}`]>0);return o[Math.floor(rnd()*o.length)]?.nameJa||'';};return {uid:`p${k}-${i}`,species:s.nameJa,level:30+Math.floor(rnd()*40),nature:'まじめ',subskills:[],ingredients:[pick(1),pick(2),pick(3)],skillLevel:3};});
+  for(const genre of ['カレー','サラダ','デザート'])for(const startMode of ['empty','steady']){
+   const settings={island:'シアンの砂浜',genre,potSize:[30,57,81][k%3],recipeLevel:[10,30,50][k%3],fieldBonus:[0,25,60][k%3]};
+   const pr=production(team,data,settings,{mode:'fast'});
+   const a=planWeek({production:pr,data,settings,startMode}).totals.total, g=greedyWeek({production:pr,data,settings,startMode}).totals.total;
+   assert.ok(a+1e-6>=g,`献立の探索 ${a} が高い順 ${g} を下回った（${genre}・${startMode}・編成${k}）`);
+   cases++;if(a>g+1e-6){wins++;maxGain=Math.max(maxGain,a/g-1);}else ties++;
+  }
+ }
+ check(12,`${cases}条件で探索は高い順を下回らない（上回った${wins}・同じ${ties}・最大+${(maxGain*100).toFixed(1)}%）`);
+}
+
+// 13. おすすめの上位に、中身が同じ編成（同じ個体の写しの入れ替え）を並べない。
+{
+ const sp=data.pokemon.find(s=>s.key==='Raichu');
+ const copy=i=>({uid:`写し${i}`,species:sp.nameJa,level:60,nature:'まじめ',subskills:['きのみの数S','おてつだいスピードM','おてつだいボーナス','',''],ingredients:Array(3).fill(sp.ingredients[0].nameJa),skillLevel:3});
+ const others=['Gardevoir','Pikachu','Charizard'].map((key,i)=>{const s=data.pokemon.find(x=>x.key===key);return {uid:`他${i}`,species:s.nameJa,level:50,nature:'まじめ',subskills:[],ingredients:Array(3).fill(s.ingredients[0].nameJa),skillLevel:3};});
+ const box=[...Array.from({length:6},(_,i)=>copy(i)),...others];
+ const top=recommendTeams(box,data,{island:'シアンの砂浜',genre:'カレー',potSize:57,recipeLevel:30},{seed:3});
+ const sigs=top.map(t=>t.members.map(p=>`${p.species}|${p.subskills.join()}|${p.ingredients.join()}|${p.level}`).sort().join('/'));
+ assert.equal(new Set(sigs).size,sigs.length,'中身が同じ編成が並んでいます');
+ check(13,`写し6体を含む手持ちで上位${top.length}つの中身がすべて異なる`);
+}
 console.log(results.join('\n'));

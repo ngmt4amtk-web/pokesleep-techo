@@ -3,13 +3,13 @@ import { planWeek } from './cooking.js';
 
 export function weekTotal(members,data,settings={}, {mode='fast',beamWidth=48,iterations=1000,seed=1,isEnergyAlwaysFull=false}={}) {
  const output=production(members,data,settings,{mode,iterations,seed,isEnergyAlwaysFull});
- const cooking=planWeek({production:output,data,settings,beamWidth});
+ const cooking=planWeek({production:output,data,settings,beamWidth,startMode:settings.startMode||'steady'});
  const berry=output.berry*7,skillStrength=output.skillStrength*7;
  return {total:berry+skillStrength+cooking.totals.total,berry,skillStrength,cookingEnergy:cooking.totals.total,production:output,cooking,mode};
 }
 
 // 全候補を使い、評価した組を共有する。小さい手持ちは全組も確かめる。
-export function recommendTeams(box,data,settings={}, {timeBudgetMs=2500,seed=1}={}) {
+export function recommendTeams(box,data,settings={}, {timeBudgetMs=2500,seed=1,onProgress}={}) {
  seed=Number.isFinite(Number(seed))?Number(seed)>>>0:1;
  timeBudgetMs=Number.isFinite(Number(timeBudgetMs))?Math.max(0,Number(timeBudgetMs)):2500;
  const candidates=box.filter(p=>toPokemonIv(p,data).iv);
@@ -32,10 +32,11 @@ export function recommendTeams(box,data,settings={}, {timeBudgetMs=2500,seed=1}=
   const signature=arr.map(i=>signatures[i]).sort().join('|');
   if(!equivalentScores.has(signature)){
    const output=production(members,data,settings,{mode:'fast'});
-   const cooking=planWeek({production:output,data,settings,beamWidth:12,details:false});
+   const cooking=planWeek({production:output,data,settings,beamWidth:12,startMode:settings.startMode||'steady',details:false});
    equivalentScores.set(signature,7*(output.berry+output.skillStrength)+cooking.totals.total);
   }
   const result={ids:arr,members,fastTotal:equivalentScores.get(signature)};cache.set(key,result);
+  if(cache.size%25===0)onProgress?.(`手持ち${count}体全員から${cache.size}組を比較しました`);
   if(arr.length===size)pool.push(result);
   return result;
  }
@@ -79,9 +80,12 @@ export function recommendTeams(box,data,settings={}, {timeBudgetMs=2500,seed=1}=
    if(cache.size===before&&restart>starts.length+4)break;
   }
  }
- const finalists=pool.sort((a,b)=>b.fastTotal-a.fastTotal||keyOf(a.ids).localeCompare(keyOf(b.ids))).slice(0,5);
+ // 中身が同じ編成（同じ種・並び・サブスキルの子の入れ替えだけ）は1つにまとめる。
+ const seenTeams=new Set();
+ const finalists=pool.sort((a,b)=>b.fastTotal-a.fastTotal||keyOf(a.ids).localeCompare(keyOf(b.ids))).filter(x=>{const sig=x.ids.map(i=>signatures[i]).sort().join('|');if(seenTeams.has(sig))return false;seenTeams.add(sig);return true;}).slice(0,5);
  // fast順位を保持する。模擬の揺れで探索の勝者を入れ替えない。
- const results=finalists.map(x=>{
+ const results=finalists.map((x,i)=>{
+  onProgress?.(`有力な編成を詳しく計算しています（${i+1}／${finalists.length}組）`);
   const t=weekTotal(x.members,data,settings,{mode:'precise',beamWidth:48,iterations:1000,seed});
   return {...x,arr:x.members,t,total:t.total,missingIngredients:x.members.filter(p=>toPokemonIv(p,data).missingSlots.length).map(p=>({uid:p.uid??null,label:'並び未入力'})),candidateCount:count,candidateUids:candidates.map(p=>p.uid??null),evaluatedTeams:pool.length,seed};
  });

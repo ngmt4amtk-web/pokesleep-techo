@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { helpTime, rate, berryStrength, evaluate, daily, team, recommend } from '../app/js/calc.js';
 import { importCSV, importJSON } from '../app/js/io.js';
 const data = Object.fromEntries(await Promise.all(['pokemon','meta','ingredients','recipes','fields'].map(async n => [n, JSON.parse(await readFile(new URL(`../app/data/${n}.json`, import.meta.url)))])));
-const empty = () => ({app:'pokesleep-nana', version:1, exportedAt:'2026-01-01T00:00:00.000Z', settings:{island:'ワカクサ本島',potSize:57,genre:'カレー',lastBackupAt:null},pokemon:[],logs:[]});
+const empty = () => ({app:'pokesleep-techo', version:1, exportedAt:'2026-01-01T00:00:00.000Z', settings:{island:'ワカクサ本島',potSize:57,genre:'カレー',lastBackupAt:null},pokemon:[],logs:[]});
 const close = (a,b) => assert.ok(Math.abs(a-b)<1e-8, `${a} != ${b}`);
 try {
   // 4,000 × 451/500 × 0.9 × (1 − 0.07 − 0.14 − 0.05) = 2402.928 秒

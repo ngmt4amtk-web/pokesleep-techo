@@ -103,7 +103,7 @@ export function importCSV(text,data,state,mode='add') {
 }
 export function sanitizeJSON(text,data) {
  let obj;try{obj=typeof text==='string'?JSON.parse(text):copy(text);}catch{throw new Error('JSON を読めません。ファイルの中身を確かめてください。');}
- if(!obj||obj.app!=='pokesleep-nana')throw new Error('この手帳の JSON ではありません。');
+ if(!obj||!['pokesleep-techo','pokesleep-nana'].includes(obj.app))throw new Error('この手帳の JSON ではありません。');
  if(obj.version!==1)throw new Error('この JSON の版には対応していません。');
  if(!Array.isArray(obj.pokemon)||!Array.isArray(obj.logs))throw new Error('JSON の形が違います。');
  const warnings=[],warn=label=>warnings.push(`${label}：正しくない値を空欄にしました`);
@@ -122,6 +122,10 @@ export function sanitizeJSON(text,data) {
   if(!Array.isArray(rawSettings.randomFavorites)){warn('好きなタイプ');settings.randomFavorites=[];}
   else{settings.randomFavorites=[...new Set(rawSettings.randomFavorites.map(v=>choice(v,types,'好きなタイプ')).filter(Boolean))].slice(0,3);if(rawSettings.randomFavorites.length>3)warn('好きなタイプは3つまで');}
  }
+ for(const [name,min,max,def] of [['fieldBonus',0,100,0],['recipeLevel',1,70,30],['sleepScore',0,100,100],['targetLevel',1,100,60]])if(rawSettings[name]!==undefined){settings[name]=number(rawSettings[name],min,max,name);if(settings[name]==='')settings[name]=def;}
+ if(rawSettings.sleepHours!==undefined){const v=rawSettings.sleepHours;settings.sleepHours=typeof v==='number'&&Number.isFinite(v)&&v>=1&&v<=24?v:8.5;}
+ for(const [name,choices] of [['expertEffect',['berry','ing','skill']],['startMode',['steady','empty']]])if(rawSettings[name]!==undefined)settings[name]=choice(rawSettings[name],choices,name)||choices[0];
+ if(rawSettings.recipeLevels!==undefined){settings.recipeLevels={};for(const r of data.recipes){const v=rawSettings.recipeLevels?.[r.key];if(v!==undefined){const n=number(v,1,70,'料理ごとのレベル');if(n)settings.recipeLevels[r.key]=n;}}}
  const pokemon=[];
  for(const [i,p] of obj.pokemon.entries()){
   const label=`${i+1}体目`;if(!p||typeof p!=='object'||Array.isArray(p)){warn(label);continue;}
@@ -152,7 +156,7 @@ export function sanitizeJSON(text,data) {
   const caught=[];if(!Array.isArray(l.caught))warn(label+'の捕まえた子');else for(const id of l.caught){if(typeof id==='string'&&mapping.has(id))caught.push(mapping.get(id));else warn(label+'の捕まえた子の参照');}
   logs.push({uid:identifier(l.uid,label),date:date(l.date,label+'の日付'),island:choice(l.island,islands,label+'の島'),sleepType:choice(l.sleepType,['うとうと','すやすや','ぐっすり'],label+'のねむりのタイプ'),score:number(l.score,0,100,label+'のスコア',true),memo:str(l.memo,label+'のメモ'),caught:[...new Set(caught)]});
  }
- const state={app:'pokesleep-nana',version:1,exportedAt:stamp(obj.exportedAt,'書き出し日時'),settings,pokemon,logs};
+ const state={app:'pokesleep-techo',version:1,exportedAt:stamp(obj.exportedAt,'書き出し日時'),settings,pokemon,logs};
  if(Number.isSafeInteger(obj.rev)&&obj.rev>=0)state.rev=obj.rev;
  else if(obj.rev!==undefined)warn('保存の版番号');
  return {state,warnings};
