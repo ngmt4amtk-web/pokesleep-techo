@@ -9,7 +9,7 @@ export function weekTotal(members,data,settings={}, {mode='fast',beamWidth=48,ma
  const output=production(members,data,settings,{mode,iterations,seed,isEnergyAlwaysFull});
  const cooking=planWeek({production:output,data,settings,beamWidth,maxWeeks,startMode:settings.startMode||'steady'});
  const berry=output.berry*7,skillStrength=output.skillStrength*7;
- return {total:berry+skillStrength+cooking.totals.total,berry,skillStrength,cookingEnergy:cooking.totals.total,production:output,cooking,mode};
+ return {total:berry+skillStrength+cooking.totals.sustainable,berry,skillStrength,cookingEnergy:cooking.totals.sustainable,production:output,cooking,mode};
 }
 
 // 全候補を使い、評価した組を共有する。小さい手持ちは全組も確かめる。
@@ -37,7 +37,7 @@ export function recommendTeams(box,data,settings={}, {timeBudgetMs=2500,seed=1,o
   if(!equivalentScores.has(signature)){
    const output=production(members,data,settings,{mode:'fast'});
    const cooking=planWeek({production:output,data,settings,...recommendationCookingOptions,startMode:settings.startMode||'steady',details:false});
-   equivalentScores.set(signature,7*(output.berry+output.skillStrength)+cooking.totals.total);
+   equivalentScores.set(signature,7*(output.berry+output.skillStrength)+cooking.totals.sustainable);
   }
   const result={ids:arr,members,fastTotal:equivalentScores.get(signature)};cache.set(key,result);
   if(cache.size%25===0)onProgress?.(`手持ち${count}体全員から${cache.size}組を比較しました`);

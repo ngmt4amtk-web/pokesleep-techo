@@ -13,7 +13,7 @@ let browser,server;
  browser=await webkit.launch();const context=await browser.newContext({viewport:{width:390,height:664},isMobile:true,hasTouch:true});const page=await context.newPage();
  await page.goto(`http://127.0.0.1:${port}/app/`,{waitUntil:'networkidle'});
  await page.locator('[data-tab=calc]').click();
- await page.locator('#weekly-menu tbody tr').nth(20).waitFor({timeout:30000});
+ await page.locator('#weekly-menu tbody tr').nth(20).waitFor({state:'attached',timeout:30000});
  await page.locator('#advanced-settings > summary').click();
  await page.locator('#recipe-level-settings > summary').click();
  const recipe=page.locator('input[name^="recipe:"]').first();const key=(await recipe.getAttribute('name')).slice(7);

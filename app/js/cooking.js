@@ -101,15 +101,20 @@ function planWeekOnce({production, data, settings={}, beamWidth=48, startStock, 
     const factor=(1+bonus)*(1+chance*(multiplier-1));
     const stock=state.stock.map((v,i)=>v+deltas[step][i]);
     const available=possible.filter(r=>r.total<=cap&&r.slots.every(([i,n])=>stock[i]+1e-9>=n));
+    // 今作れる料理と、次の食事までの産出（最低1個）で届く料理の分を残す。
+    const reserve=Array(size).fill(0);
+    for(const r of recipes)if(r.total<=cap&&r.slots.every(([i,n])=>stock[i]+Math.max(1,deltas[step+1]?.[i]||0)+1e-9>=n)){
+     for(const [i,n] of r.slots)reserve[i]=Math.max(reserve[i],n);
+    }
     // 貪欲は現在作れる最も高い基本料理を選ぶ比較用。空きを待たない。
     const candidates=strategy==='greedy'?[available.sort((a,b)=>b.baseEnergy-a.baseEnergy)[0]??null]:[false,null,...available];
-    for(const recipe of candidates)for(const fill of (recipe===false?['none']:fillMode==='surplus'?['none',false]:['none',false,true])){
+    for(const recipe of candidates)for(const fill of (recipe===false?['none']:fillMode==='surplus'?['none',false]:['none',false,true,'reserve'])){
      const left=stock.slice(),spent=state.spent.slice();
      let count=0,base=0,lev=0,add=0,mixed=0;
      if(recipe){for(const[i,n]of recipe.slots){left[i]-=n;count+=n;}base=recipe.baseEnergy;lev=base*recipeLevelBonus[recipe.level]/100;}
      for(const i of (fill?rawPriorities:priorities)){
       if(recipe===false||fill==='none'||count===cap)break;
-      const limit=!fill&&isUsed[i]?Math.max(0,surplus[i]-spent[i]):cap;
+      const limit=fill==='reserve'?Math.max(0,Math.floor(left[i]-reserve[i]+1e-9)):!fill&&isUsed[i]?Math.max(0,surplus[i]-spent[i]):cap;
       const take=Math.max(0,Math.min(cap-count,Math.floor(left[i]+1e-9),limit));
       if(take){left[i]-=take;count+=take;if(isUsed[i])spent[i]+=take;if(recipe)add+=take*values[i];else mixed+=take*values[i];}
      }
@@ -199,9 +204,16 @@ export function planWeek(options) {
  const result=steady&&options.strategy!=='greedy'?beginning.result:compareWeek({...options,startStock:beginning.stock,startSkillState:beginning.skillState});
  result.week=beginning.week;result.converged=beginning.converged&&!result.declining;
  if(steady){
-  result.notes.push(`何週も続けて落ち着いた週を計算（最大${options.maxWeeks||8}週・今回は${beginning.week}週目）。`);
+  result.notes.push(weekStartExplanation(result,'steady'));
   if(!result.converged&&!result.declining)result.notes.push(beginning.changes.some(n=>Math.abs(n)>.5)?'在庫が週ごとに増えていく':'持ち越しスキルがまだ落ち着いていない');
  }
  if(result.declining)result.notes.push('在庫が週ごとに減っていく（この献立は続けられない）');
  return result;
+}
+
+// 画面と計算の注記で、収束した週と途中の試算を同じ言葉で区別する。
+export function weekStartExplanation(cooking,startMode='steady') {
+ if(startMode==='empty')return '空の袋から始めています。その時刻までに集まった食材だけで作る1週目です。';
+ if(!cooking.converged)return `${cooking.week}週目の試算（${cooking.declining?'在庫が減り続けるので、毎週は続けられません':'在庫や持ち越しスキルがまだ落ち着いていません'}）`;
+ return '何週も続けて落ち着いた週です。月曜の朝は、週初めの在庫と睡眠中に集まった分を使います。';
 }

@@ -8,6 +8,7 @@ node tests/unit_io_v3.mjs
 node tests/unit_v4.mjs
 node tests/unit_c.mjs
 node tests/unit_d.mjs
+node tests/unit_e.mjs
 node tests/e2e.cjs "$@"
 node tests/e2e_c.cjs
 node tests/sw_update.cjs

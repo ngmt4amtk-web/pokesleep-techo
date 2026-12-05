@@ -57,13 +57,21 @@ async function main() {
   await p.getByText(/通り中/).first().waitFor({timeout:30000});
   assert.match(await p.locator('#app').innerText(),/最良との差/,'段1 並びの差を表示');
   await shotNew('詳しい目安');await clickTab('box');await shotNew('手持ち');
-  await clickTab('calc');await p.locator('#weekly-menu tbody tr').nth(20).waitFor({timeout:30000});
+  await clickTab('calc');await p.locator('#weekly-menu tbody tr').nth(20).waitFor({state:'attached',timeout:30000});
   assert.equal(await p.locator('#weekly-menu tbody tr').count(),21,'段2 献立21行');
-  assert.match(await p.locator('#start-explanation').innerText(),/何週も続けて落ち着いた週/);
+  assert.equal(await p.locator('#weekly-menu-details').evaluate(e=>e.open),false,'献立は最初は閉じる');
+  assert.equal(await p.locator('[data-action=recommend]').evaluate(e=>e.closest('section').previousElementSibling.querySelector('h3').textContent),'設定','おすすめは設定の直後');
+  assert.ok(await p.locator('[data-action=recommend]').evaluate(e=>!!(e.compareDocumentPosition(document.querySelector('#weekly-menu-details'))&Node.DOCUMENT_POSITION_FOLLOWING)),'おすすめは献立より上');
+  assert.match(await p.locator('#weekly-menu-details>summary').innerText(),/×\d+.*・週の料理の期待値/,'閉じた献立に料理名・回数・週の料理期待値');
+  assert.equal(await p.locator('#weekly-menu').isVisible(),false);
+  await shotNew('編成と料理-初期');
+  await p.locator('#weekly-menu-details>summary').click();
+  assert.equal(await p.locator('#weekly-menu').isVisible(),true,'開くと21食を表示');
+  assert.match(await p.locator('#start-explanation').innerText(),/何週も続けて落ち着いた週|週目の試算/);
   const totalText=await p.locator('.weekly-summary').innerText();for(const word of ['料理レベル','大成功','日曜','追加食材'])assert.ok(totalText.includes(word),'段3 '+word);
   const sizes=await p.evaluate(()=>[parseFloat(getComputedStyle(document.querySelector('.weekly-total')).fontSize),parseFloat(getComputedStyle(document.querySelector('.weekly-summary h3')).fontSize)]);assert.ok(sizes[0]<=sizes[1]*1.5,'段3 合計の大きさ');
   await p.locator('#advanced-settings>summary').click();await p.locator('[name=startMode]').selectOption('empty');
-  await p.locator('#weekly-menu[data-start-mode=empty]').waitFor({timeout:30000});assert.equal(await p.locator('#weekly-menu tbody tr').count(),21);
+  await p.locator('#weekly-menu[data-start-mode=empty]').waitFor({state:'attached',timeout:30000});assert.equal(await p.locator('#weekly-menu tbody tr').count(),21);
   assert.match(await p.locator('#start-explanation').innerText(),/空の袋から/,'段2 表を出し直す');
   assert.equal(await p.locator('[name=expertEffect]').count(),0,'段4 通常島にEX設定なし');
   await p.locator('#calc-form [name=island]').selectOption('ワカクサ本島 EX');await p.locator('[name=expertEffect]').waitFor();
@@ -73,7 +81,10 @@ async function main() {
   assert.match(await p.locator('#app').innerText(),/候補: 手持ちの計算できる子 6体 全員/,'段5 全員が候補');
   assert.ok(await p.evaluate(()=>{clearInterval(window.画面応答計時);return window.画面応答回数>0;}),'段5 計算中も画面が応答する');assert.equal(await p.locator('.recommendation').count(),2,'写し5体＋1体の手持ちで、中身の異なる編成は2つ');await p.locator('[data-action=apply-team]').first().click();
   assert.equal(await p.locator('[name=member]:checked').count(),5);await p.locator('.weekly-total').waitFor({timeout:30000});
+  if(await p.locator('#weekly-menu-details').evaluate(e=>e.open))await p.locator('#weekly-menu-details>summary').click();
+  await p.locator('#advanced-settings').evaluate(e=>e.open=false);
   await shotNew('編成と料理');
+  await p.locator('#weekly-menu-details>summary').click();await shotNew('献立詳細');
   await p.locator('#calc-form [name=island]').selectOption('シアンの砂浜');assert.equal(await p.locator('[name=expertEffect]').count(),0);
   for(const t of ['logs','io','help']){await clickTab(t);await shotNew(t);}
   for(const t of ['box','calc','logs','io','help']){await clickTab(t);assert.doesNotMatch(await p.locator('body').innerText(),/なな|nana/,'段7 画面に旧名称なし');await noWide();}

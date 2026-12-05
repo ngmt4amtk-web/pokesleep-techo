@@ -76,7 +76,7 @@ const server=http.createServer(async(req,res)=>{
  assert.ok((await page.evaluate(()=>caches.keys())).includes('pokesleep-techo-v2'),'計算更新のキャッシュ名v2');
  const coreFiles=['engine','cooking','evaluate','team','worker','vendor/nitoyon-engine'];
  for(const file of coreFiles)assert.ok(await page.evaluate(async file=>!!await caches.match('./js/'+file+'.js'),file),`先読みされた計算モジュール ${file}`);
- await page.locator('[data-tab=calc]').click();await page.locator('#weekly-menu tbody tr').nth(20).waitFor({timeout:30000});
+ await page.locator('[data-tab=calc]').click();await page.locator('#weekly-menu-details>summary').click();await page.locator('#weekly-menu tbody tr').nth(20).waitFor({timeout:30000});
  assert.equal(await page.locator('#weekly-menu tbody tr').count(),21,'更新後のWorkerと献立が動く');
 
  assert.ok(await page.evaluate(async()=>!!await (await caches.open('pokesleep-nana-v3')).match('./js/app.js')),'旧版のキャッシュを保持');
