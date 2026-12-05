@@ -108,13 +108,13 @@ function planWeekOnce({production, data, settings={}, beamWidth=48, startStock, 
     }
     // 貪欲は現在作れる最も高い基本料理を選ぶ比較用。空きを待たない。
     const candidates=strategy==='greedy'?[available.sort((a,b)=>b.baseEnergy-a.baseEnergy)[0]??null]:[false,null,...available];
-    for(const recipe of candidates)for(const fill of (recipe===false?['none']:fillMode==='surplus'?['none',false]:['none',false,true,'reserve'])){
+    for(const recipe of candidates)for(const fill of (recipe===false?['none']:fillMode==='surplus'?['none',false]:['none',false,true,'reserve','reserve2','reserve3'])){
      const left=stock.slice(),spent=state.spent.slice();
      let count=0,base=0,lev=0,add=0,mixed=0;
      if(recipe){for(const[i,n]of recipe.slots){left[i]-=n;count+=n;}base=recipe.baseEnergy;lev=base*recipeLevelBonus[recipe.level]/100;}
      for(const i of (fill?rawPriorities:priorities)){
       if(recipe===false||fill==='none'||count===cap)break;
-      const limit=fill==='reserve'?Math.max(0,Math.floor(left[i]-reserve[i]+1e-9)):!fill&&isUsed[i]?Math.max(0,surplus[i]-spent[i]):cap;
+      const limit=typeof fill==='string'&&fill.startsWith('reserve')?Math.max(0,Math.floor(left[i]-reserve[i]*(Number(fill.slice(7))||1)+1e-9)):!fill&&isUsed[i]?Math.max(0,surplus[i]-spent[i]):cap;
       const take=Math.max(0,Math.min(cap-count,Math.floor(left[i]+1e-9),limit));
       if(take){left[i]-=take;count+=take;if(isUsed[i])spent[i]+=take;if(recipe)add+=take*values[i];else mixed+=take*values[i];}
      }
@@ -183,16 +183,23 @@ function compareWeek(options) {
  return result;
 }
 function recurringStart(options) {
- let stock={},skillState,result,converged=false;
+ let stock={},skillState,result,converged=false;const weekly=[];
  const used=new Set(options.data.recipes.filter(r=>r.genre===(genres[options.settings?.genre]||options.settings?.genre||'curry')).flatMap(r=>r.ingredients.map(x=>x.key)));
  for(let week=1;week<=(options.maxWeeks||8);week++){
   result=compareWeek({...options,strategy:undefined,startStock:stock,startSkillState:skillState});
+  weekly.push(result.totals.total);
   const changes=[...used].map(k=>(result.endStock[k]||0)-(stock[k]||0));
   converged=changes.every(n=>Math.abs(n)<=.5);
   const skillChange=Math.abs((result.endSkillState.pot||0)-(skillState?.pot||0));
   const oldStates=new Map(skillState?.tastyStates||[[0,1]]),newStates=new Map(result.endSkillState.tastyStates);
   const probabilityChange=[...new Set([...oldStates.keys(),...newStates.keys()])].reduce((sum,k)=>sum+Math.abs((oldStates.get(k)||0)-(newStates.get(k)||0)),0);
   converged=converged&&skillChange<.5&&probabilityChange<.001&&!result.declining;
+  if(!converged&&week===(options.maxWeeks||8)){
+   // 落ち着かない時（週ごとに交互に変わる等）は、最後の4週の平均を「続けられる分」の上限にする。
+   const last=weekly.slice(-4),mean=last.reduce((a,b)=>a+b,0)/last.length;
+   result.totals.averageOfLastWeeks=mean;
+   result.totals.sustainable=Math.min(result.totals.sustainable,mean);
+  }
   if(converged||week===(options.maxWeeks||8))return {stock,skillState,week,converged,changes,result};
   stock=result.endStock;skillState=result.endSkillState;
  }
@@ -205,7 +212,7 @@ export function planWeek(options) {
  result.week=beginning.week;result.converged=beginning.converged&&!result.declining;
  if(steady){
   result.notes.push(weekStartExplanation(result,'steady'));
-  if(!result.converged&&!result.declining)result.notes.push(beginning.changes.some(n=>Math.abs(n)>.5)?'在庫が週ごとに増えていく':'持ち越しスキルがまだ落ち着いていない');
+  if(!result.converged&&!result.declining)result.notes.push(result.totals.averageOfLastWeeks!==undefined&&result.totals.averageOfLastWeeks<result.totals.total-1e-6?'週ごとに献立と在庫が行き来して落ち着かないので、最後の4週の平均で数えています':beginning.changes.some(n=>Math.abs(n)>.5)?'在庫が週ごとに増えていく':'持ち越しスキルがまだ落ち着いていない');
  }
  if(result.declining)result.notes.push('在庫が週ごとに減っていく（この献立は続けられない）');
  return result;
