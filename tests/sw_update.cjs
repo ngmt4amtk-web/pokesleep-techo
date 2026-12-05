@@ -6,12 +6,13 @@ const assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const repo=path.resolve(__dirname,'..');
 const currentApp=path.join(repo,'app');
-let oldApp,upgraded=false,browser;
+let oldApp,techoV1,upgraded=false,techoUpgraded=false,browser;
 const server=http.createServer(async(req,res)=>{
  try{
   let file=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
-  const legacy=file.startsWith('/legacy/');
-  const root=legacy?oldApp:(upgraded?currentApp:oldApp);
+  const legacy=file.startsWith('/legacy/'),techo=file.startsWith('/techo/');
+  const root=techo?(techoUpgraded?currentApp:techoV1):legacy?oldApp:(upgraded?currentApp:oldApp);
+  if(techo)file=file.slice('/techo'.length);
   if(legacy)file=file.slice('/legacy'.length);
   file=path.resolve(root,'.'+file+(file.endsWith('/')?'index.html':''));
   if(!file.startsWith(root+path.sep))throw Error('outside app');
@@ -28,6 +29,9 @@ const server=http.createServer(async(req,res)=>{
  execFileSync('git',['archive','--format=tar','--output',archive,'690a506','app'],{cwd:repo});
  execFileSync('tar',['-xf',archive,'-C',snapshot]);
  oldApp=path.join(snapshot,'app');
+ techoV1=path.join(snapshot,'techo-v1');await fs.cp(currentApp,techoV1,{recursive:true});
+ await fs.writeFile(path.join(techoV1,'sw.js'),(await fs.readFile(path.join(techoV1,'sw.js'),'utf8')).replace('pokesleep-techo-v2','pokesleep-techo-v1'));
+ await fs.appendFile(path.join(techoV1,'js','cooking.js'),'\n// old-techo-calculation\n');
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  browser=await webkit.launch();
  const context=await browser.newContext({viewport:{width:390,height:664}});
@@ -69,6 +73,7 @@ const server=http.createServer(async(req,res)=>{
  });
  assert.equal(updatedSpecies,'ピカチュウ（Low Key・データ未確定）');
  assert.equal(await page.locator('#update-alert').isHidden(),true);
+ assert.ok((await page.evaluate(()=>caches.keys())).includes('pokesleep-techo-v2'),'計算更新のキャッシュ名v2');
  const coreFiles=['engine','cooking','evaluate','team','worker','vendor/nitoyon-engine'];
  for(const file of coreFiles)assert.ok(await page.evaluate(async file=>!!await caches.match('./js/'+file+'.js'),file),`先読みされた計算モジュール ${file}`);
  await page.locator('[data-tab=calc]').click();await page.locator('#weekly-menu tbody tr').nth(20).waitFor({timeout:30000});
@@ -79,5 +84,15 @@ const server=http.createServer(async(req,res)=>{
  await legacyPage.goto(`http://127.0.0.1:${server.address().port}/legacy/`,{waitUntil:'networkidle'});
  await legacyPage.locator('.box-list').getByText(nickname,{exact:true}).waitFor();
  assert.deepEqual(await state(),before,'別パスの旧版を開いても前のデータを保持');
+ const techoContext=await browser.newContext();const techoPage=await techoContext.newPage();
+ await techoPage.goto(`http://127.0.0.1:${server.address().port}/techo/`,{waitUntil:'networkidle'});
+ await techoPage.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration())?.active);await techoPage.reload({waitUntil:'networkidle'});
+ assert.ok(await techoPage.evaluate(async()=>!!await caches.open('pokesleep-techo-v1').then(c=>c.match('./js/cooking.js'))));
+ techoUpgraded=true;await techoPage.evaluate(async()=>{await (await navigator.serviceWorker.getRegistration()).update();});
+ await techoPage.locator('#update-alert').waitFor({state:'visible',timeout:15000});
+ await Promise.all([techoPage.waitForEvent('load'),techoPage.locator('#update-alert').click()]);await techoPage.waitForLoadState('networkidle');
+ assert.deepEqual(await techoPage.evaluate(()=>caches.keys()),['pokesleep-techo-v2']);
+ assert.ok(!(await techoPage.evaluate(async()=>await (await fetch('./js/cooking.js')).text())).includes('old-techo-calculation'),'v1の計算ファイルが残らない');
+ console.log('依頼D SW: techo-v1→v2更新で旧キャッシュと旧計算ファイルが残らない');
  console.log('サービスワーカー更新: 690a506→更新帯→押下再読み込み・登録データ保持 exit 0');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(browser)await browser.close();server.close();});

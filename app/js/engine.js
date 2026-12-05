@@ -79,7 +79,7 @@ function skillParts(strength,r,data,team,skillName) {
  if(name.startsWith('Energy for Everyone')){heal=r.skillValue;healCount=r.skillCount;}
  if(name.startsWith('Energizing Cheer')){heal=r.skillValue*(name.includes('Heal Pulse')?Math.min(2,teamSize):1)/Math.max(1,teamSize);healCount=r.skillCount;}
  if(name==='Charge Energy S' || name==='Charge Energy S (Moonlight)'){
-  selfHeal=r.skillValue/iv.nature.energyRecoveryFactor;selfCount=r.skillCount;
+  selfHeal=name==='Charge Energy S'?r.skillValue/iv.nature.energyRecoveryFactor:r.skillValue;selfCount=r.skillCount;
   if(name.includes('Moonlight')){heal=.5*r.skillValue/Math.max(1,teamSize);healCount=.5*r.skillCount;}
  }
  if(name==='Energizing Cheer S (Heal Pulse)'){const pair=team.some(x=>x.iv.pokemon.skill==='Berry Burst (Draco Meteor)');const lv=strength.getSkillLevel();extraHelp=(r.skillValue2+(pair?(lv<=2?1:lv<=5?2:3)*r.skillCount:0))*Math.min(2,teamSize);direct=0;}

@@ -38,5 +38,13 @@ let browser,server;
  await page.locator('.recommendation').first().waitFor({timeout:60000});
  assert.match(await page.locator('.recommendation').first().innerText(),/ミュウ ※/);
  assert.match(await page.locator('.recommendation').first().innerText(),/入力不足の子を含む仮の順位/);
+ await page.locator('[data-tab=box]').click();await page.locator('[data-action=detail]').first().click();await page.locator('[data-action=edit]').click();
+ await page.locator('[name=nickname]').fill('編集したミュウ');await page.getByRole('button',{name:'保存して評価を見る',exact:true}).click();
+ await page.locator('[data-tab=calc]').click();assert.equal(await page.locator('.recommendation').count(),0,'編集後は古いおすすめを表示しない');
+ await page.locator('[data-action=recommend]').click();await page.locator('.recommendation').first().waitFor({timeout:60000});
+ // 別画面の保存後、storageイベントを待たずに適用しても照合で拒否する。
+ await page.evaluate(()=>{const key='pokesleep-techo:v1',s=JSON.parse(localStorage.getItem(key));s.pokemon[0].nickname='別画面で編集';s.rev++;localStorage.setItem(key,JSON.stringify(s));});
+ await page.locator('[data-action=apply-team]').first().click();assert.equal(await page.locator('.recommendation').count(),0);assert.match(await page.locator('#state-notice').innerText(),/手持ちが変わったので計算し直してください/);
+ console.log('依頼D 8: おすすめ→個体編集→戻ると結果なし、受信後の保存内容変更も適用時に拒否');
  console.log('依頼C 9・12: ミュウLv8を入力・保存し、編成の子の行に未入力の仮定を表示');
 })().catch(e=>{console.error('依頼Cの画面試験に失敗:',e);process.exitCode=1;}).finally(async()=>{if(browser)await browser.close();if(server)server.kill();});

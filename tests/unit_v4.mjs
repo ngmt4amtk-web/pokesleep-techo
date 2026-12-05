@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {performance} from 'node:perf_hooks';
 import {toPokemonIv,toStrengthParameter,production} from '../app/js/engine.js';
 import {planWeek,greedyWeek} from '../app/js/cooking.js';
-import {weekTotal,recommendTeams} from '../app/js/team.js';
+import {weekTotal,recommendTeams,recommendationCookingOptions} from '../app/js/team.js';
 import {evaluateIndividual} from '../app/js/evaluate.js';
 import {fields,recipeLevelBonus,PokemonStrength} from '../app/js/vendor/nitoyon-engine.js';
 const data=Object.fromEntries(await Promise.all(['pokemon','meta','ingredients','recipes','fields','skills_energy'].map(async n=>[n,JSON.parse(await readFile(new URL(`../app/data/${n}.json`,import.meta.url)))])));
@@ -59,7 +59,7 @@ assert.equal(recipeLevelBonus[30],61);
 const correction=planWeek({production:{ingredients:{a:60},awakeShare:0},data:extras,settings:{potSize:20,recipeLevel:30,fieldBonus:50},startMode:'empty'});
 const weekday=correction.meals.find(m=>m.recipeKey&&m.day!=='日'),sunday=correction.meals.find(m=>m.recipeKey&&m.day==='日');assert.ok(sunday);
 close(weekday.energy,4830);close(weekday.expected,4830*1.5*1.1);assert.equal(sunday.potSize,40);close(sunday.expected,sunday.energy*1.5*1.6);
-close(Object.entries(correction.totals).filter(([k])=>k!=='total').reduce((s,[,v])=>s+v,0),correction.totals.total);outputs.push(correction);check(5,'Lv30=1.61、日曜の鍋2倍・期待1.6、平日期待1.1、島50%が手計算と一致');
+close(Object.entries(correction.totals).filter(([k])=>k!=='total'&&k!=='sustainable').reduce((s,[,v])=>s+v,0),correction.totals.total);outputs.push(correction);check(5,'Lv30=1.61、日曜の鍋2倍・期待1.6、平日期待1.1、島50%が手計算と一致');
 
 const attacker=mon('ライチュウ',{subskills:['きのみの数S','おてつだいスピードM','おてつだいボーナス']});
 const healer=mon('サーナイト',{nature:'しんちょう',subskills:['スキル確率アップM','スキル確率アップS','おてつだいスピードM']});
@@ -76,7 +76,7 @@ assert.ok(exBerry.berry>normal.berry);assert.notEqual(exBerry.berry,exIng.berry)
 outputs.push(normal,exBerry,exSkill,exIng);check(7,`EXのきのみ比 ${(exBerry.berry/normal.berry).toFixed(3)}、skill率・ing産出の増加を確認`);
 
 const box=[...Array.from({length:5},(_,i)=>({...attacker,uid:`攻撃${i}`})),healer,...Array.from({length:4},(_,i)=>mon('ピチュー',{uid:`控え${i}`,level:10,skillLevel:1}))];
-let exhaustive=-1,bestIds=[];function combinations(start,chosen){if(chosen.length===5){const t=weekTotal(chosen,data,settings,{mode:'fast',beamWidth:12});if(t.total>exhaustive){exhaustive=t.total;bestIds=chosen.map(x=>x.uid);}return;}for(let i=start;i<=box.length-5+chosen.length;i++)combinations(i+1,[...chosen,box[i]]);}
+let exhaustive=-1,bestIds=[];function combinations(start,chosen){if(chosen.length===5){const t=weekTotal(chosen,data,settings,{mode:'fast',...recommendationCookingOptions});if(t.total>exhaustive){exhaustive=t.total;bestIds=chosen.map(x=>x.uid);}return;}for(let i=start;i<=box.length-5+chosen.length;i++)combinations(i+1,[...chosen,box[i]]);}
 combinations(0,[]);const recommended=recommendTeams(box,data,settings,{seed:12});close(recommended[0].fastTotal,exhaustive);assert.ok(recommended[0].members.includes(healer));
 const soloHealer=weekTotal([healer],data,settings,{beamWidth:12}).total,soloAttacker=weekTotal([attacker],data,settings,{beamWidth:12}).total;assert.ok(soloHealer<soloAttacker);
 const box40=[...Array.from({length:39},(_,i)=>({...attacker,uid:`候補${i}`})),healer];
@@ -97,7 +97,7 @@ const evalStart=performance.now();evaluations60.forEach(p=>evaluateIndividual(p,
 check('9速度',`上限を使い回した1体 ${cachedMs.toFixed(1)}ms、同種60体 ${evalElapsed.toFixed(1)}ms`);
 outputs.push(a,b,shiny);check(9,`並び変更で理由が変化（${a.patternRank}位/${b.patternRank}位）。未入力は目安なし、本人評価を保存`);
 const box60=data.pokemon.filter(s=>s.freq).slice(0,60).map((s,i)=>mon(s.nameJa,{uid:`速度${i}`,level:30,skillLevel:1}));
-const start=performance.now(),r60=recommendTeams(box60,data,settings,{seed:7});const elapsed=performance.now()-start;assert.ok(elapsed<8000,`60体の計算が${elapsed.toFixed(0)}ms`);assert.equal(r60[0].candidateCount,60);outputs.push(r60);check(10,`異なる60種・Lv30 ${elapsed.toFixed(0)}ms < 8000ms`);
+let finalistCount=0;const start=performance.now(),r60=recommendTeams(box60,data,settings,{seed:7,onProgress:text=>{if(text.includes('／8組'))finalistCount=8;}});const elapsed=performance.now()-start;assert.ok(elapsed<8000,`60体の計算が${elapsed.toFixed(0)}ms`);assert.equal(r60[0].candidateCount,60);assert.equal(finalistCount,8,'上位8組を詳しく再計算');outputs.push(r60);check(10,`異なる60種・Lv30 ${elapsed.toFixed(0)}ms < 8000ms`);
 function finite(x,path='返り値'){if(typeof x==='number')assert.ok(Number.isFinite(x),path);else if(x&&typeof x==='object')for(const[k,v]of Object.entries(x))finite(v,`${path}.${k}`);}
 let speciesCount=0;
 for(const species of data.pokemon.filter(s=>s.freq)){

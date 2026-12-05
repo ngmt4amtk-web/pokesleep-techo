@@ -52,10 +52,10 @@ assert.equal(filled.meals.find(m=>m.recipeKey==='A料理').extraIngredients.b,10
 console.log('依頼C 5: 開始在庫B10をA20の料理に追加した');
 const daily={ingredients:{a:1000},awakeShare:0,potExtendPerDay:240,extraTastyPerDay:24};
 const skills=planWeek({production:daily,data:fake,settings:{potSize:10,recipeLevel:1,sleepScore:100},startMode:'empty'});
-let carry=0;const parts=[9.5/24,4.5/24,6.5/24];
+let branches=[[0,1]];const parts=[9.5/24,4.5/24,6.5/24];
 for(let i=0;i<3;i++){
  const m=skills.meals[i];assert.equal(m.potSize,10+Math.floor(240*parts[i]));
- carry=Math.min(.7,carry+.24*parts[i]);const chance=Math.min(.7,.1+carry);close(m.extraTastyRate,chance);carry=(1-chance)*carry;
+ const arrived=branches.map(([v,p])=>[Math.min(.7,v+.24*parts[i]),p]);const chance=arrived.reduce((sum,[v,p])=>sum+p*(.1+v),0);close(m.extraTastyRate,chance);branches=arrived.flatMap(([v,p])=>[[0,p*(.1+v)],[v,p*(.9-v)]]);
 }
 assert.ok(skills.meals[0].potSize>=skills.meals[2].potSize);
 console.log('依頼C 6: 朝昼夜の到着量・鍋使い切り・大成功率の期待持ち越しが手計算と一致');

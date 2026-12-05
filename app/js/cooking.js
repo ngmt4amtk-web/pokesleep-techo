@@ -10,6 +10,21 @@ export const recipeLevel = (r,s={}) => {
  return Number.isFinite(n)?Math.min(70,Math.max(1,Math.floor(n))):30;
 };
 
+// 上乗せごとの確率を保持し、成功時だけ0へ戻す。丸めは同じ状態をまとめるためだけ。
+export function tastyTransition(distribution, arrival, base) {
+ const before=new Map(),after=new Map();let chance=0;
+ for(const [carry,probability] of distribution){
+  const value=Math.round(Math.min(.7,carry+arrival)*1e10)/1e10;
+  before.set(value,(before.get(value)||0)+probability);
+ }
+ for(const [value,probability] of before){
+  const success=Math.min(1,base+value);chance+=probability*success;
+  after.set(0,(after.get(0)||0)+probability*success);
+  after.set(value,(after.get(value)||0)+probability*(1-success));
+ }
+ return {chance,before:[...before],after:[...after].filter(([,p])=>p>1e-14)};
+}
+
 // 食材の期待個数は小数のまま保存し、使用個数だけ整数にする。
 function planWeekOnce({production, data, settings={}, beamWidth=48, startStock, startSkillState, strategy='beam', details=true, fillMode='both'}) {
  beamWidth=Math.max(1,Math.floor(clean(beamWidth)||48));
@@ -45,14 +60,24 @@ function planWeekOnce({production, data, settings={}, beamWidth=48, startStock, 
  });
  const overnight=1-(sleep/24+Math.min(1,12/awake)*awake/24);
  const skillArrivals=Array.from({length:21},(_,s)=>deliveries[s%3]+((s||startSkillState)&&s%3===0?overnight:0));
- const stepCap=Array.from({length:21},(_,s)=>Math.floor(pot*(Math.floor(s/3)===6?2:1)+extension*skillArrivals[s]));
- let tastyCarry=startSkillState?.tasty||0;
+ const stepCap=Array.from({length:21},(_,s)=>Math.floor(pot*(Math.floor(s/3)===6?2:1)+Math.min(200,extension*skillArrivals[s])));
+ const initialTasty=startSkillState?.tastyStates||[[startSkillState?.tasty||0,1]];
+ let tastyStates=initialTasty;
+ const transitions=Array.from({length:21},()=>new Map());
+ const stateKey=states=>states.key??(states.key=JSON.stringify(states));
+ const transitionAt=(states,step)=>{
+  const cache=transitions[step],key=stateKey(states);
+  if(!cache.has(key))cache.set(key,tastyTransition(states,clean(production.extraTastyPerDay)/100*skillArrivals[step],Math.floor(step/3)===6?.3:.1));
+  return cache.get(key);
+ };
+ // 同じ確率分布は同じ番号にする。探索の在庫キーへ長い分布全体を毎回連結しない。
+ const distributionIds=new Map();
+ const distributionId=states=>{const key=stateKey(states);if(!distributionIds.has(key))distributionIds.set(key,distributionIds.size);return distributionIds.get(key);};
  const stepChance=Array.from({length:21},(_,s)=>{
   const arrived=clean(production.extraTastyPerDay)/100*skillArrivals[s];
-  tastyCarry=Math.min(.7,tastyCarry+arrived);
-  const chance=Math.min(.7,(Math.floor(s/3)===6?.3:.1)+tastyCarry);
-  tastyCarry=(1-chance)*tastyCarry;
-  return chance;
+  const transition=tastyTransition(tastyStates,arrived,Math.floor(s/3)===6?.3:.1);
+  tastyStates=transition.after;
+  return transition.chance;
  });
  const stepFactor=stepChance.map((c,s)=>(1+bonus)*(1+c*((Math.floor(s/3)===6?3:2)-1)));
  const mealMax=cap=>Math.max(cap*maxRaw,...recipes.filter(r=>r.total<=cap).map(r=>r.baseEnergy*(1+recipeLevelBonus[r.level]/100)+(cap-r.total)*maxRaw));
@@ -61,28 +86,29 @@ function planWeekOnce({production, data, settings={}, beamWidth=48, startStock, 
  const futureWorth=stepCap.map((_,s)=>{let t=0;for(let m=s+1;m<21;m++)for(let i=0;i<size;i++)t+=deltas[m][i]*worth[i];return t;});
  function run(start,surplus,mode=strategy){
   const strategy=mode;
-  let states=[{stock:start.slice(),score:0,sums:[0,0,0,0,0,0],spent:Array(size).fill(0),potCarry:startSkillState?.pot||0,tastyCarry:startSkillState?.tasty||0,parent:null,meal:null}];
+  let states=[{stock:start.slice(),score:0,sums:[0,0,0,0,0,0],spent:Array(size).fill(0),potCarry:startSkillState?.pot||0,tastyStates:initialTasty,parent:null,meal:null}];
   for(let step=0;step<21;step++){
    const day=Math.floor(step/3),multiplier=day===6?3:2;
    const next=new Map();
    const maximum=start.map((v,i)=>v+deltas.slice(0,step+1).reduce((s,d)=>s+d[i],0));
    const possible=recipes.filter(r=>r.slots.every(([i,n])=>maximum[i]+1e-9>=n));
    for(const state of states){
-    const potCarry=state.potCarry+extension*skillArrivals[step];
+    const potCarry=Math.min(200,state.potCarry+extension*skillArrivals[step]);
     const cap=Math.floor(pot*(day===6?2:1)+potCarry);
-    const tastyCarry=Math.min(.7,state.tastyCarry+clean(production.extraTastyPerDay)/100*skillArrivals[step]);
-    const chance=Math.min(.7,(day===6?.3:.1)+tastyCarry);
+    const tasty=transitionAt(state.tastyStates,step);
+    const chance=tasty.chance;
+    const cookedDistribution=distributionId(tasty.after),waitingDistribution=distributionId(tasty.before);
     const factor=(1+bonus)*(1+chance*(multiplier-1));
     const stock=state.stock.map((v,i)=>v+deltas[step][i]);
     const available=possible.filter(r=>r.total<=cap&&r.slots.every(([i,n])=>stock[i]+1e-9>=n));
     // 貪欲は現在作れる最も高い基本料理を選ぶ比較用。空きを待たない。
     const candidates=strategy==='greedy'?[available.sort((a,b)=>b.baseEnergy-a.baseEnergy)[0]??null]:[false,null,...available];
-    for(const recipe of candidates)for(const fill of (recipe===false||fillMode==='surplus'?[false]:[false,true])){
+    for(const recipe of candidates)for(const fill of (recipe===false?['none']:fillMode==='surplus'?['none',false]:['none',false,true])){
      const left=stock.slice(),spent=state.spent.slice();
      let count=0,base=0,lev=0,add=0,mixed=0;
      if(recipe){for(const[i,n]of recipe.slots){left[i]-=n;count+=n;}base=recipe.baseEnergy;lev=base*recipeLevelBonus[recipe.level]/100;}
      for(const i of (fill?rawPriorities:priorities)){
-      if(recipe===false||count===cap)break;
+      if(recipe===false||fill==='none'||count===cap)break;
       const limit=!fill&&isUsed[i]?Math.max(0,surplus[i]-spent[i]):cap;
       const take=Math.max(0,Math.min(cap-count,Math.floor(left[i]+1e-9),limit));
       if(take){left[i]-=take;count+=take;if(isUsed[i])spent[i]+=take;if(recipe)add+=take*values[i];else mixed+=take*values[i];}
@@ -90,7 +116,7 @@ function planWeekOnce({production, data, settings={}, beamWidth=48, startStock, 
      if(recipe===null&&!count&&strategy!=='greedy')continue;
      const energy=base+lev+add+mixed,expected=energy*factor;
      const cooked=count>0;
-     const result={stock:left,spent,potCarry:cooked?0:potCarry,tastyCarry:cooked?(1-chance)*tastyCarry:tastyCarry,score:state.score+expected,parent:details?state:null,meal:details?{step,recipe,cap,chance,multiplier,energy,expected}:null};
+     const result={stock:left,spent,potCarry:cooked?0:potCarry,tastyStates:cooked?tasty.after:tasty.before,score:state.score+expected,parent:details?state:null,meal:details?{step,recipe,cap,chance,multiplier,energy,expected}:null};
      let stockWorth=0;
      let key='';
      for(let i=0;i<size;i++){
@@ -99,7 +125,7 @@ function planWeekOnce({production, data, settings={}, beamWidth=48, startStock, 
       key+=integer<65535?String.fromCharCode(integer):'\uffff'+integer+',';
      }
      // 使用済み余剰も将来の追加食材の可否に影響する。
-     if(extension||production.extraTastyPerDay)key+='|'+result.potCarry.toFixed(8)+','+result.tastyCarry.toFixed(8);
+     if(extension||production.extraTastyPerDay)key+='|'+result.potCarry.toFixed(8)+','+(cooked?cookedDistribution:waitingDistribution);
      key+='|';for(let i=0;i<size;i++)if(surplus[i])key+=spent[i]<65535?String.fromCharCode(spent[i]):'\uffff'+spent[i]+',';
      result.rank=result.score+Math.min(futureFactor[step]*(stockWorth+futureWorth[step]),futureCap[step]);
      if(!next.has(key)||next.get(key).score<result.score)next.set(key,result);
@@ -133,15 +159,17 @@ function planWeekOnce({production, data, settings={}, beamWidth=48, startStock, 
  });
  const stockObject=arr=>Object.fromEntries(arr.map((n,i)=>[items[i].key,Math.max(0,n)]).filter(([,n])=>n>1e-9));
  const [recipeBase,levelBonus,extra,mixed,fieldBonus,extraTasty]=sums;
- return {meals,totals:{recipeBase,recipeLevel:levelBonus,extra,mixed,fieldBonus,extraTasty,total:result.score},startStock:stockObject(start),endStock:stockObject(result.endStock),endSkillState:{pot:result.potCarry,tasty:result.tastyCarry},notes:['起床7時、食事8時・12時30分・19時。睡眠中の食材は起床時、起床後の分は就寝まで等速で届く。','食材の袋の上限は数えない。']};
+ const depletion=result.endStock.reduce((sum,n,i)=>sum+Math.max(0,start[i]-n)*worth[i],0);
+ const declining=result.endStock.some((n,i)=>start[i]-n>.5);
+
+ return {meals,totals:{recipeBase,recipeLevel:levelBonus,extra,mixed,fieldBonus,extraTasty,total:result.score,sustainable:result.score-depletion},declining,startStock:stockObject(start),endStock:stockObject(result.endStock),endSkillState:{pot:result.potCarry,tastyStates:result.tastyStates},notes:['起床7時、食事8時・12時30分・19時。睡眠中の食材は起床時、起床後の分は就寝まで等速で届く。','食材の袋の上限は数えない。']};
 }
 
 // 週初めの在庫を先に決め、探索と高い順の両方に同じ物を渡す。
 function compareWeek(options) {
  // 追加食材を「余りだけ」に絞った探索も回す。候補を広げた探索は枝が増え、日曜まで良い食材を残す献立を取りこぼすことがあるため、3つの高い方を採る。
- // 編成の探索中（details:false）は速さのため広い探索を省く。表示用の計算では3つとも回す。
  const narrow=options.strategy==='greedy'?null:planWeekOnce({...options,fillMode:'surplus'});
- const wide=options.details===false&&narrow?narrow:planWeekOnce(options);
+ const wide=planWeekOnce(options);
  const best=narrow&&narrow.totals.total>wide.totals.total+1e-9?narrow:wide;
  const greedy=planWeekOnce({...options,beamWidth:1,strategy:'greedy'});
  const result=options.strategy==='greedy'||greedy.totals.total>best.totals.total+1e-9?greedy:best;
@@ -152,23 +180,28 @@ function compareWeek(options) {
 function recurringStart(options) {
  let stock={},skillState,result,converged=false;
  const used=new Set(options.data.recipes.filter(r=>r.genre===(genres[options.settings?.genre]||options.settings?.genre||'curry')).flatMap(r=>r.ingredients.map(x=>x.key)));
- for(let week=1;week<=8;week++){
-  result=compareWeek({...options,strategy:undefined,startStock:stock,startSkillState:skillState,details:false});
+ for(let week=1;week<=(options.maxWeeks||8);week++){
+  result=compareWeek({...options,strategy:undefined,startStock:stock,startSkillState:skillState});
   const changes=[...used].map(k=>(result.endStock[k]||0)-(stock[k]||0));
-  converged=changes.every(n=>Math.abs(n)<1);
-  if(converged||week===8)return {stock,skillState,week,converged,changes,result};
+  converged=changes.every(n=>Math.abs(n)<=.5);
+  const skillChange=Math.abs((result.endSkillState.pot||0)-(skillState?.pot||0));
+  const oldStates=new Map(skillState?.tastyStates||[[0,1]]),newStates=new Map(result.endSkillState.tastyStates);
+  const probabilityChange=[...new Set([...oldStates.keys(),...newStates.keys()])].reduce((sum,k)=>sum+Math.abs((oldStates.get(k)||0)-(newStates.get(k)||0)),0);
+  converged=converged&&skillChange<.5&&probabilityChange<.001&&!result.declining;
+  if(converged||week===(options.maxWeeks||8))return {stock,skillState,week,converged,changes,result};
   stock=result.endStock;skillState=result.endSkillState;
  }
 }
 export const greedyWeek = options => planWeek({...options,strategy:'greedy'});
 export function planWeek(options) {
  const steady=(options.startMode||'steady')==='steady';
- const beginning=steady?recurringStart(options):{stock:options.startStock||{},week:1,converged:true,changes:[]};
- const result=steady&&options.details===false&&options.strategy!=='greedy'?beginning.result:compareWeek({...options,startStock:beginning.stock,startSkillState:beginning.skillState});
- result.week=beginning.week;result.converged=beginning.converged;
+ const beginning=steady?recurringStart(options):{stock:options.startStock||{},skillState:options.startSkillState,week:1,converged:true,changes:[]};
+ const result=steady&&options.strategy!=='greedy'?beginning.result:compareWeek({...options,startStock:beginning.stock,startSkillState:beginning.skillState});
+ result.week=beginning.week;result.converged=beginning.converged&&!result.declining;
  if(steady){
-  result.notes.push(`何週も続けて落ち着いた週を計算（最大8週・今回は${beginning.week}週目）。`);
-  if(!beginning.converged)result.notes.push(beginning.changes.some(n=>n< -1e-9)?'在庫が週ごとに減っていく（この献立は続けられない）':'在庫が週ごとに増えていく');
+  result.notes.push(`何週も続けて落ち着いた週を計算（最大${options.maxWeeks||8}週・今回は${beginning.week}週目）。`);
+  if(!result.converged&&!result.declining)result.notes.push(beginning.changes.some(n=>Math.abs(n)>.5)?'在庫が週ごとに増えていく':'持ち越しスキルがまだ落ち着いていない');
  }
+ if(result.declining)result.notes.push('在庫が週ごとに減っていく（この献立は続けられない）');
  return result;
 }

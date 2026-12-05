@@ -2,9 +2,12 @@ import {inputAssumptions} from './assumptions.js';
 import { production, toPokemonIv } from './engine.js';
 import { planWeek } from './cooking.js';
 
-export function weekTotal(members,data,settings={}, {mode='fast',beamWidth=48,iterations=1000,seed=1,isEnergyAlwaysFull=false}={}) {
+// おすすめの一次探索は同じ料理候補を、幅2・最大2週で比べる。最終8組は通常の精度で再計算する。
+export const recommendationCookingOptions={beamWidth:2,maxWeeks:2};
+
+export function weekTotal(members,data,settings={}, {mode='fast',beamWidth=48,maxWeeks=8,iterations=1000,seed=1,isEnergyAlwaysFull=false}={}) {
  const output=production(members,data,settings,{mode,iterations,seed,isEnergyAlwaysFull});
- const cooking=planWeek({production:output,data,settings,beamWidth,startMode:settings.startMode||'steady'});
+ const cooking=planWeek({production:output,data,settings,beamWidth,maxWeeks,startMode:settings.startMode||'steady'});
  const berry=output.berry*7,skillStrength=output.skillStrength*7;
  return {total:berry+skillStrength+cooking.totals.total,berry,skillStrength,cookingEnergy:cooking.totals.total,production:output,cooking,mode};
 }
@@ -33,7 +36,7 @@ export function recommendTeams(box,data,settings={}, {timeBudgetMs=2500,seed=1,o
   const signature=arr.map(i=>signatures[i]).sort().join('|');
   if(!equivalentScores.has(signature)){
    const output=production(members,data,settings,{mode:'fast'});
-   const cooking=planWeek({production:output,data,settings,beamWidth:12,startMode:settings.startMode||'steady',details:false});
+   const cooking=planWeek({production:output,data,settings,...recommendationCookingOptions,startMode:settings.startMode||'steady',details:false});
    equivalentScores.set(signature,7*(output.berry+output.skillStrength)+cooking.totals.total);
   }
   const result={ids:arr,members,fastTotal:equivalentScores.get(signature)};cache.set(key,result);
@@ -83,8 +86,8 @@ export function recommendTeams(box,data,settings={}, {timeBudgetMs=2500,seed=1,o
  }
  // 中身が同じ編成（同じ種・並び・サブスキルの子の入れ替えだけ）は1つにまとめる。
  const seenTeams=new Set();
- const finalists=pool.sort((a,b)=>b.fastTotal-a.fastTotal||keyOf(a.ids).localeCompare(keyOf(b.ids))).filter(x=>{const sig=x.ids.map(i=>signatures[i]).sort().join('|');if(seenTeams.has(sig))return false;seenTeams.add(sig);return true;}).slice(0,5);
- // 上位5組の最終値を同じseedで求め、precise順位で返す。
+ const finalists=pool.sort((a,b)=>b.fastTotal-a.fastTotal||keyOf(a.ids).localeCompare(keyOf(b.ids))).filter(x=>{const sig=x.ids.map(i=>signatures[i]).sort().join('|');if(seenTeams.has(sig))return false;seenTeams.add(sig);return true;}).slice(0,8);
+ // 上位8組の最終値を同じseedで求め、precise順位で返す。
  const results=finalists.map((x,i)=>{
   onProgress?.(`有力な編成を詳しく計算しています（${i+1}／${finalists.length}組）`);
   const t=weekTotal(x.members,data,settings,{mode:'precise',beamWidth:48,iterations:1000,seed});
