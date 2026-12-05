@@ -6,7 +6,9 @@ node tests/unit.mjs
 node tests/unit_calc_v3.mjs
 node tests/unit_io_v3.mjs
 node tests/unit_v4.mjs
+node tests/unit_c.mjs
 node tests/e2e.cjs "$@"
+node tests/e2e_c.cjs
 node tests/sw_update.cjs
 node tests/broken_race.cjs
 echo "全部の試験が通った"

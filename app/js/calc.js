@@ -1,3 +1,4 @@
+import {skillLevelMax} from './assumptions.js';
 import {ingredientOptions} from './ingredients.js';
 
 export const UNLOCK = [10, 25, 50, 70, 80];
@@ -53,7 +54,7 @@ export function daily(p,d,island='',bonusCount,randomFavorites=[]) {
  const favorite=(field?.random?randomFavorites:field?.favoriteTypes)?.includes(s.type)||false;
  const berryEnergy=berries*berryStrength(d.meta.berryBaseStrength[s.type]||0,lv)*(favorite?2:1);
  const skillCount=awake*skillRate+Math.min(s.specialty==='skill'||s.specialty==='all'?2:1,normalNight*skillRate);
- const skillLevel=Math.max(1,Math.min(7,Number(p.skillLevel)||1));
+ const skillLevel=Math.max(1,Math.min(skillLevelMax(p.species,d),Number(p.skillLevel)||1));
  const skillValues=d.skills_energy?.values||d.skills_energy||{};
  const defaults={'Charge Strength S':[400,569,785,1083,1496,2066,3212], 'Charge Strength M':[880,1251,1726,2383,3290,4546,6858], 'Charge Strength S (Random)':[500,711.5,981.5,1354,1870,2582.5,4015], 'Charge Strength S Range':[500,711.5,981.5,1354,1870,2582.5,4015], 'Ingredient Magnet S':[6,8,11,14,17,21,24]};
  const val=(skillValues[s.skillKey]||defaults[s.skillKey]||[])[skillLevel-1]||0;

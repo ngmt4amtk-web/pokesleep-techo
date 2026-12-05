@@ -27,7 +27,7 @@ async function main() {
  stage='2 CSV'; await tab('出し入れ'); await page.locator('input#csv-file').setInputFiles(sample('sample.csv')); await page.waitForTimeout(300); assert.equal((await state()).pokemon.length,8); assert.match(await page.locator('.file-name').first().innerText(), /sample\.csv/); await shot('02-csv');
  stage='3 JSON 追加'; await page.locator('input#json-file').setInputFiles(sample('sample.json')); await page.waitForTimeout(300); assert.ok((await state()).pokemon.length>8); await shot('03-json');
  stage='4 手持ち';await tab('手持ち');await page.locator('.pokemon-row').first().click();await shot('04-detail');
- stage='5 朝の記録'; const priorLog=await state(); await tab('朝の記録'); await page.locator('[data-action=new-log]').click(); await page.locator('[data-action=add-caught]').click(); await page.locator('#species-search').fill('ぴかちゅう'); await page.getByText('ピカチュウ',{exact:true}).first().click(); await page.locator('#shiny').check(); await button('保存して評価を見る').click(); await button('手持ちに入れる').click(); await button('記録を保存').click(); const afterLog=await state(); assert.equal(afterLog.logs.length,priorLog.logs.length+1); assert.equal(afterLog.pokemon.length,priorLog.pokemon.length+1); assert.equal(afterLog.logs.at(-1).caught.length,1); assert.equal(afterLog.pokemon.at(-1).shiny,true); await shot('05-log');
+ stage='5 朝の記録'; const priorLog=await state(); await tab('朝の記録'); await page.locator('[data-action=new-log]').click(); await page.locator('[data-action=add-caught]').click(); await page.locator('#species-search').fill('ぴかちゅう'); await page.getByText('ピカチュウ',{exact:true}).first().click(); await page.locator('#shiny').check(); await button('保存して評価を見る').click(); await page.getByText('食材の並びを入れると目安が出ます',{exact:true}).first().waitFor({timeout:30000}); await button('手持ちに入れる').click(); await button('記録を保存').click(); const afterLog=await state(); assert.equal(afterLog.logs.length,priorLog.logs.length+1); assert.equal(afterLog.pokemon.length,priorLog.pokemon.length+1); assert.equal(afterLog.logs.at(-1).caught.length,1); assert.equal(afterLog.pokemon.at(-1).shiny,true); await shot('05-log');
  await tab('手持ち');
  await page.locator(`.pokemon-row[data-id="${afterLog.pokemon.at(-1).uid}"]`).click();
  assert.match(await page.locator('#app').innerText(),/色違い/);
@@ -59,7 +59,7 @@ async function main() {
   await shotNew('詳しい目安');await clickTab('box');await shotNew('手持ち');
   await clickTab('calc');await p.locator('#weekly-menu tbody tr').nth(20).waitFor({timeout:30000});
   assert.equal(await p.locator('#weekly-menu tbody tr').count(),21,'段2 献立21行');
-  assert.match(await p.locator('#start-explanation').innerText(),/先週の残り/);
+  assert.match(await p.locator('#start-explanation').innerText(),/何週も続けて落ち着いた週/);
   const totalText=await p.locator('.weekly-summary').innerText();for(const word of ['料理レベル','大成功','日曜','追加食材'])assert.ok(totalText.includes(word),'段3 '+word);
   const sizes=await p.evaluate(()=>[parseFloat(getComputedStyle(document.querySelector('.weekly-total')).fontSize),parseFloat(getComputedStyle(document.querySelector('.weekly-summary h3')).fontSize)]);assert.ok(sizes[0]<=sizes[1]*1.5,'段3 合計の大きさ');
   await p.locator('#advanced-settings>summary').click();await p.locator('[name=startMode]').selectOption('empty');

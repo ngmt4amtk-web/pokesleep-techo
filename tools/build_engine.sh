@@ -15,3 +15,5 @@ npx -y esbuild@0.24.0 "$WORK/__entry_ps.ts" --bundle --format=esm --platform=bro
 cp "$WORK/LICENSE.md" "$ROOT/app/js/vendor/NITOYON_LICENSE.txt"
 printf '/* nitoyon/pokesleep-tool %s (MIT). Built by tools/build_engine.sh */\n' "$COMMIT" | cat - "$ROOT/app/js/vendor/nitoyon-engine.js" > "$ROOT/app/js/vendor/.tmp" && mv "$ROOT/app/js/vendor/.tmp" "$ROOT/app/js/vendor/nitoyon-engine.js"
 echo "built app/js/vendor/nitoyon-engine.js from $COMMIT"
+
+python3 "$ROOT/tools/adapt_engine.py"

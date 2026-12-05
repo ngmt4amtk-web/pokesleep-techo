@@ -17,7 +17,7 @@ export function ingredientPrices(data,settings={}) {
 
 export function referenceMembers(data,level=60) {
  return ['ライチュウ','バクフーン','カメックス','ゲンガー'].map((name,i)=>{
-  const species=data.pokemon.find(x=>x.nameJa===name);
+ const species=data.pokemon.find(x=>x.nameJa===name);
   return {uid:`参考${i+1}`,species:name,level,skillLevel:1,nature:'まじめ',subskills:[],ingredients:Array(3).fill(species.ingredients[0].nameJa)};
  });
 }
@@ -27,6 +27,8 @@ export function evaluateIndividual(p,data,settings={}) {
  const common={decision:p.decision??'auto'};
  if(!converted.iv)return {...common,status:'unknown',label:null,reason:converted.reason};
  if(converted.missingSlots.length)return {...common,status:'needs-ingredients',label:null,missingSlots:converted.missingSlots,reason:'食材の並びを入れると目安が出ます'};
+  if(!p.level)return {...common,status:'needs-level',label:null,reason:'レベルを入れると目安が出ます'};
+ if(!p.skillLevel)return {...common,status:'needs-skill-level',label:null,reason:'スキルレベルを入れると目安が出ます'};
  const species=data.pokemon.find(s=>s.nameJa===p.species||s.key===p.species);
  const level=Math.max(1,Math.min(100,Math.floor(Number(settings.targetLevel)||60)));
  const missingLevels=data.meta.subskillUnlockLevels.filter((lv,i)=>lv<=level&&!data.meta.subskills.some(s=>s.nameJa===p.subskills?.[i]||s.key===p.subskills?.[i]));

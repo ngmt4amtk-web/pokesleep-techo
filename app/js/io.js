@@ -1,3 +1,4 @@
+import {skillLevelMax} from './assumptions.js';
 import {ingredientOptions} from './ingredients.js';
 
 // 入出力は通信を行わず、この端末の中で処理します。
@@ -95,7 +96,7 @@ export function importCSV(text,data,state,mode='add') {
  let id=read('uid');
  if(ids.has(id)){warn('重複した uid',id);id='';}
  id=id||uid();ids.add(id);
- const p={uid:id,species,nickname:read('ニックネーム'),level:numeric(read('レベル'),10,1,100,'レベル'),nature,subskills:subs,ingredients,skillLevel:numeric(read('スキルレベル'),1,1,7,'スキルレベル'),shiny,caughtAt:date,island,memo:read('メモ'),decision:dec||'auto',status:'手持ち'}; incoming.pokemon.push(p);
+ const p={uid:id,species,nickname:read('ニックネーム'),level:numeric(read('レベル'),'',1,100,'レベル'),nature,subskills:subs,ingredients,skillLevel:numeric(read('スキルレベル'),'',1,skillLevelMax(species,data),'スキルレベル'),shiny,caughtAt:date,island,memo:read('メモ'),decision:dec||'auto',status:'手持ち'}; incoming.pokemon.push(p);
  if(date&&island){let log=incoming.logs.find(x=>x.date===date&&x.island===island);if(!log){log={uid:uid(),date,island,sleepType:'',score:null,memo:'',caught:[]};incoming.logs.push(log);}log.caught.push(p.uid);}
  }
  if(mode==='replace'&&Array.isArray(incoming.settings.selectedMembers))incoming.settings.selectedMembers=incoming.settings.selectedMembers.filter(id=>ids.has(id));
@@ -123,7 +124,6 @@ export function sanitizeJSON(text,data) {
   else{settings.randomFavorites=[...new Set(rawSettings.randomFavorites.map(v=>choice(v,types,'好きなタイプ')).filter(Boolean))].slice(0,3);if(rawSettings.randomFavorites.length>3)warn('好きなタイプは3つまで');}
  }
  for(const [name,min,max,def] of [['fieldBonus',0,100,0],['recipeLevel',1,70,30],['sleepScore',0,100,100],['targetLevel',1,100,60]])if(rawSettings[name]!==undefined){settings[name]=number(rawSettings[name],min,max,name);if(settings[name]==='')settings[name]=def;}
- if(rawSettings.sleepHours!==undefined){const v=rawSettings.sleepHours;settings.sleepHours=typeof v==='number'&&Number.isFinite(v)&&v>=1&&v<=24?v:8.5;}
  for(const [name,choices] of [['expertEffect',['berry','ing','skill']],['startMode',['steady','empty']]])if(rawSettings[name]!==undefined)settings[name]=choice(rawSettings[name],choices,name)||choices[0];
  if(rawSettings.recipeLevels!==undefined){settings.recipeLevels={};for(const r of data.recipes){const v=rawSettings.recipeLevels?.[r.key];if(v!==undefined){const n=number(v,1,70,'料理ごとのレベル');if(n)settings.recipeLevels[r.key]=n;}}}
  const pokemon=[];
@@ -136,7 +136,7 @@ export function sanitizeJSON(text,data) {
   const list=(v,length,options,label)=>{if(!Array.isArray(v)||v.length!==length)warn(label);return Array.from({length},(_,j)=>choice(Array.isArray(v)?v[j]:undefined,options(j),`${label}${j+1}`));};
   let shiny='';if(typeof p.shiny==='boolean')shiny=p.shiny;else if(p.shiny!=='')warn(label+'の色違い');
   let decision=choice(p.decision,['auto','育成','キープ','送る候補','送る'],label+'の評価')||'auto';if(decision==='送る')decision='送る候補';
-  pokemon.push({uid:id,species,nickname:str(p.nickname,label+'の名前'),level:number(p.level,1,100,label+'のレベル'),nature:choice(p.nature,data.meta.natures.map(x=>x.nameJa),label+'のせいかく'),subskills:list(p.subskills,5,()=>data.meta.subskills.map(x=>x.nameJa),label+'のサブスキル'),ingredients:list(p.ingredients,3,j=>ingredientOptions(mon,j+1,data).map(x=>x.nameJa),label+'の食材'),skillLevel:number(p.skillLevel,1,7,label+'のスキルレベル'),shiny,caughtAt:date(p.caughtAt,label+'の捕まえた日'),island:choice(p.island,islands,label+'の島'),memo:str(p.memo,label+'のメモ'),decision,status:choice(p.status,['手持ち','送った'],label+'の状態')});
+  pokemon.push({uid:id,species,nickname:str(p.nickname,label+'の名前'),level:number(p.level,1,100,label+'のレベル'),nature:choice(p.nature,data.meta.natures.map(x=>x.nameJa),label+'のせいかく'),subskills:list(p.subskills,5,()=>data.meta.subskills.map(x=>x.nameJa),label+'のサブスキル'),ingredients:list(p.ingredients,3,j=>ingredientOptions(mon,j+1,data).map(x=>x.nameJa),label+'の食材'),skillLevel:number(p.skillLevel,1,skillLevelMax(species,data),label+'のスキルレベル'),shiny,caughtAt:date(p.caughtAt,label+'の捕まえた日'),island:choice(p.island,islands,label+'の島'),memo:str(p.memo,label+'のメモ'),decision,status:choice(p.status,['手持ち','送った'],label+'の状態')});
  }
  if(rawSettings.selectedMembers!==undefined){
   const held=new Set(pokemon.filter(p=>p.status!=='送った').map(p=>p.uid));

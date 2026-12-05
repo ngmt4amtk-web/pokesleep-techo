@@ -1,3 +1,4 @@
+import {skillLevelMax,inputAssumptions} from './assumptions.js';
 import { PokemonIv, Nature, SubSkill, SubSkillList, createStrengthParameter, pokemons } from './vendor/nitoyon-engine.js';
 
 // 並びの空欄は計算時の仮値と区別して記録する。
@@ -22,10 +23,11 @@ export function toPokemonIv(p, data) {
  if(species.mythIng){
   for(let i=0;i<3;i++){
    const item=species.mythIng.find(x=>(x.nameJa || data.ingredients.find(y=>y.key===x.name)?.nameJa)===p.ingredients?.[i] && x[`c${i+1}`]>0);
+   if(!item){const first=species.mythIng.find(x=>x[`c${i+1}`]>0);if(first)myth[`mythIng${i+1}`]=first.key||first.name;}
    if(item){myth[`mythIng${i+1}`]=item.key || item.name;const pos=missingSlots.indexOf(i+1);if(pos>=0)missingSlots.splice(pos,1);}
   }
  }
- const iv=new PokemonIv({pokemonName:species.key,level:Math.max(1,Math.min(100,Math.floor(number(p.level,1)))),skillLevel:Math.max(1,Math.min(8,Math.floor(number(p.skillLevel,1)))),ingredient:letters,subSkills:new SubSkillList(subskills),nature:new Nature(nature),shiny:!!p.shiny,...myth});
+ const iv=new PokemonIv({pokemonName:species.key,level:Math.max(1,Math.min(100,Math.floor(number(p.level,1)))),skillLevel:Math.max(1,Math.min(skillLevelMax(p.species,data),Math.floor(number(p.skillLevel,1)))),ingredient:letters,subSkills:new SubSkillList(subskills),nature:new Nature(nature),shiny:!!p.shiny,...myth});
  return {iv,reason:null,missingSlots};
 }
 
@@ -52,22 +54,18 @@ function prepared(p,data,param) {
  const converted=toPokemonIv(p,data);
  if(!converted.iv)return {...converted,p};
  const iv=new PokemonStrength(converted.iv,param).pokemonIv;
- // 仮のAを産出に数えない。種やvendorの共有データは書き換えない。
- for(const slot of converted.missingSlots){
-  const ing=iv[`ingredient${slot}`];
-  Object.defineProperty(iv,`ingredient${slot}`,{value:{...ing,count:0},configurable:true});
- }
  return {...converted,iv,p};
 }
 
-function skillParts(strength,r,data,teamSize,skillName) {
+function skillParts(strength,r,data,team,skillName) {
+ const teamSize=team.length;
  const iv=strength.pokemonIv;
  const name=skillName||(iv.pokemon.skill==='Versatile'?iv.versatileSkill:iv.pokemon.skill);
  const ingredients={}; const add=(key,n)=>{if(n>0)ingredients[key]=(ingredients[key]||0)+n;};
  let direct=r.skillStrength+r.skillStrength2, pot=0,tasty=0,heal=0,healCount=0,extraHelp=0,selfHeal=0,selfCount=0;
  if(name.startsWith('Ingredient Magnet') || name==='Cooking Assist S (Bulk Up)'){
   for(const item of data.ingredients)add(item.key,r.skillValue/data.ingredients.length);
-  if(name==='Ingredient Magnet S (Plus)')add(iv.pokemon.ing1.name,r.skillValue2);
+  if(name==='Ingredient Magnet S (Plus)'&&team.some(x=>x.iv!==iv&&/Plus|Minus/.test(x.iv.pokemon.skill)))add(iv.ingredient1.name,r.skillValue2);
   direct=0;
  }else if(name.startsWith('Ingredient Draw')){
   const keys=drawIngredients[name.includes('Hyper Cutter')?303:name.includes('Super Luck')?198:(iv.pokemon.ancestor??iv.pokemon.id)]||[];
@@ -77,17 +75,19 @@ function skillParts(strength,r,data,teamSize,skillName) {
   pot=r.skillValue;direct=0;
  }else if(name==='Tasty Chance S'){tasty=r.skillValue;direct=0;}
  if(name==='Cooking Assist S (Bulk Up)' || name==='Cooking Advance S (Mystical Fire)')tasty=r.skillValue2;
+ if(name==='Cooking Power-Up S (Minus)'&&team.some(x=>x.iv!==iv&&/Plus|Minus/.test(x.iv.pokemon.skill))){heal=r.skillValue2/Math.max(1,teamSize);healCount=r.skillCount;}
  if(name.startsWith('Energy for Everyone')){heal=r.skillValue;healCount=r.skillCount;}
- if(name.startsWith('Energizing Cheer')){heal=r.skillValue/Math.max(1,teamSize);healCount=r.skillCount;}
+ if(name.startsWith('Energizing Cheer')){heal=r.skillValue*(name.includes('Heal Pulse')?Math.min(2,teamSize):1)/Math.max(1,teamSize);healCount=r.skillCount;}
  if(name==='Charge Energy S' || name==='Charge Energy S (Moonlight)'){
   selfHeal=r.skillValue/iv.nature.energyRecoveryFactor;selfCount=r.skillCount;
   if(name.includes('Moonlight')){heal=.5*r.skillValue/Math.max(1,teamSize);healCount=.5*r.skillCount;}
  }
- if(name==='Energizing Cheer S (Heal Pulse)'){extraHelp=r.skillValue2*2;direct=0;}
+ if(name==='Energizing Cheer S (Heal Pulse)'){const pair=team.some(x=>x.iv.pokemon.skill==='Berry Burst (Draco Meteor)');const lv=strength.getSkillLevel();extraHelp=(r.skillValue2+(pair?(lv<=2?1:lv<=5?2:3)*r.skillCount:0))*Math.min(2,teamSize);direct=0;}
  if(name==='Extra Helpful S' || name==='Helper Boost'){
   extraHelp=r.skillValue*(name==='Helper Boost'?teamSize:1);direct=0;
  }
- return {ingredients,direct,pot,tasty,heal,healCount,extraHelp,selfHeal,selfCount};
+ const drain=name==='Charge Strength M (Bad Dreams)'?12*r.skillCount:0;
+ return {drain,ingredients,direct,pot,tasty,heal,healCount,extraHelp,selfHeal,selfCount};
 }
 
 // ゆびをふる・コピーは、実データの各スキルを同確率の期待値として合成する。
@@ -100,7 +100,7 @@ function resolvedParts(strength,r,data,team,param,forcedName,depth=0,sourceIv){
   let targets=name==='Metronome'?metronomeSkills.map(name=>({name,iv:sourceIv})):team.filter(x=>x.iv!==iv&&!nonCopyable.has(x.iv.pokemon.skill)).map(x=>({name:x.iv.pokemon.skill.startsWith('Skill Copy')?'Charge Strength S':x.iv.pokemon.skill==='Versatile'?x.iv.versatileSkill:x.iv.pokemon.skill,iv:x.iv}));
   if(!targets.length)targets=[{name:'Charge Strength S'}];
   const parts=targets.map(target=>resolvedParts(strength,r,data,team,param,target.name,depth+1,target.iv));
-  const merged={ingredients:{},direct:0,pot:0,tasty:0,heal:0,healCount:0,extraHelp:0,selfHeal:0,selfCount:0};
+  const merged={ingredients:{},direct:0,pot:0,tasty:0,heal:0,healCount:0,extraHelp:0,selfHeal:0,selfCount:0,drain:0};
   for(const part of parts){for(const key of Object.keys(merged))if(key!=='ingredients')merged[key]+=part[key]/parts.length;for(const[k,n]of Object.entries(part.ingredients))merged.ingredients[k]=(merged.ingredients[k]||0)+n/parts.length;}
   return merged;
  }
@@ -116,9 +116,9 @@ function resolvedParts(strength,r,data,team,param,forcedName,depth=0,sourceIv){
    caster=new PokemonStrength(drawIv,param,undefined,{teamMemberPerHelp:0});
   }
   const values=caster.getSkillValueAndStrengthImpl(r.skillCount,param,r.bonus,name,level,0);
-  return skillParts(caster,{...r,...values},data,team.length,name);
+  return skillParts(caster,{...r,...values},data,team,name);
  }
- return skillParts(strength,r,data,team.length,name);
+ return skillParts(strength,r,data,team,name);
 }
 
 // dataは第2引数、またはoptions.dataに渡せる。外部取得はしない。
@@ -139,15 +139,16 @@ export function production(members, dataOrSettings, settingsOrOptions={}, option
  for(let pass=0;pass<3;pass++){
   raw=valid.map((entry,i)=>{
    const others=valid.filter((_,j)=>j!==i);
-   const healing=sum(previous.map(x=>x.heal))+(previous[i].selfHeal||0), count=sum(previous.map(x=>x.healCount))+(previous[i].selfCount||0);
+   const drain=entry.iv.pokemon.type==='dark'?0:sum(previous.map(x=>x.drain||0));
+   const healing=sum(previous.map(x=>x.heal))+(previous[i].selfHeal||0)-drain/entry.iv.nature.energyRecoveryFactor, count=sum(previous.map(x=>x.healCount))+(previous[i].selfCount||0)+(drain?sum(raw.map(x=>x.parts?.drain?x.r.skillCount:0)):0);
    const param={...base,level:0,evolved:false,helpBonusCount:help-Number(entry.iv.hasHelpingBonusInActiveSubSkills),recoveryBonusCount:recovery-Number(entry.iv.hasEnergyRecoveryBonusInActiveSubSkills),e4eCount:Math.ceil(count),e4eEnergy:count?healing/Math.ceil(count):0,teamMember:others[0]?.iv||entry.iv,berryBurstTeam:{auto:false,species:new Set(valid.map(x=>x.iv.pokemon.name)).size,members:others.map(x=>({type:x.iv.pokemon.type,level:x.iv.level}))},helperBoostSpecies:new Set(valid.filter(x=>x.iv.pokemon.type===entry.iv.pokemon.type).map(x=>x.iv.pokemon.name)).size};
    const strength=new PokemonStrength(entry.iv,param,undefined,{teamMemberPerHelp:0});
    const r=strength.calculate();
    const parts=resolvedParts(strength,r,data,valid,param);
-   const out={...zero(),uid:entry.p.uid??null,species:entry.p.species,missingSlots:entry.missingSlots,notes:entry.missingSlots.length?['並び未入力']:[],berry:r.berryTotalStrength,skillStrength:parts.direct,potExtendPerDay:parts.pot,extraTastyPerDay:parts.tasty,energyNote:{averageEfficiency:r.energy.averageEfficiency.total,recoveryPerDay:healing,skillCount:r.skillCount,skillRate:r.skillRate}};
+   const out={...zero(),uid:entry.p.uid??null,species:entry.p.species,missingSlots:entry.missingSlots,notes:inputAssumptions(entry.p,data),normalSlots:[r.ing1,r.ing2,r.ing3].map(x=>x.produced||0),berry:r.berryTotalStrength,skillStrength:parts.direct,potExtendPerDay:parts.pot,extraTastyPerDay:parts.tasty,energyNote:{averageEfficiency:r.energy.averageEfficiency.total,recoveryPerDay:healing,skillCount:r.skillCount,skillRate:r.skillRate}};
    const share=r.total.normal>0?r.awake.normal/r.total.normal:0;
    const skillShare=r.skillCount>0?Math.max(0,1-(r.skillProbabilityAfterWakeup.once+2*r.skillProbabilityAfterWakeup.twice)/r.skillCount):0;
-   for(const ing of r.ingredients){if(ing.count>0){out.ingredients[ing.name]=(out.ingredients[ing.name]||0)+ing.count;out.awakeIngredients[ing.name]=(out.awakeIngredients[ing.name]||0)+ing.count*share;}}
+   for(const ing of knownIngredients(r,entry.missingSlots)){if(ing.count>0){out.ingredients[ing.name]=(out.ingredients[ing.name]||0)+ing.count;out.awakeIngredients[ing.name]=(out.awakeIngredients[ing.name]||0)+ing.count*share;}}
    for(const [key,n] of Object.entries(parts.ingredients)){out.ingredients[key]=(out.ingredients[key]||0)+n;out.awakeIngredients[key]=(out.awakeIngredients[key]||0)+n*skillShare;}
    return {out,r,parts};
   });
@@ -159,12 +160,12 @@ export function production(members, dataOrSettings, settingsOrOptions={}, option
  for(let i=0;i<results.length;i++){
   const r=raw[i].r, out=results[i], scale=r.total.all?extra/r.total.all:0;
   out.berry+=out.berry*scale;
-  for(const ing of r.ingredients){out.ingredients[ing.name]=(out.ingredients[ing.name]||0)+ing.count*scale;out.awakeIngredients[ing.name]=(out.awakeIngredients[ing.name]||0)+ing.count*scale;}
+  for(const ing of knownIngredients(r,valid[i].missingSlots)){out.ingredients[ing.name]=(out.ingredients[ing.name]||0)+ing.count*scale;out.awakeIngredients[ing.name]=(out.awakeIngredients[ing.name]||0)+ing.count*scale;}
  }
  if(mode==='precise' && valid.length){
   const param={...base,level:0,evolved:false,recoveryBonusCount:recovery};
   let simulated;
-  try{simulated=withSeed(options.seed??1,()=>simulateTeam(valid.map(x=>({iv:x.iv,sneakySnacking:false})),param,Math.max(1,Math.floor(number(options.iterations,1000)))));}
+  try{simulated=simulateKnownSlots(valid,param,options);}
   catch(error){
    if(valid.length!==1 || valid[0].iv.pokemon.skill!=='Energizing Cheer S (Heal Pulse)')throw error;
    // 固定版は2体目の回復先が無い単独ラティアスで例外になる。
@@ -174,7 +175,8 @@ export function production(members, dataOrSettings, settingsOrOptions={}, option
   results=simulated.members.filter(Boolean).map((r,i)=>{
    const out={...results[i],berry:r.berryTotalStrength,skillStrength:r.skillStrength,ingredients:{},awakeIngredients:{},potExtendPerDay:r.skillPotExtended,extraTastyPerDay:r.skillExtraTastyRate};
    const fast=results[i];const total=sum(Object.values(fast.ingredients));const share=total?sum(Object.values(fast.awakeIngredients))/total:0;
-   for(const ing of r.ingredients)if(ing.count>0){out.ingredients[ing.name]=ing.count;out.awakeIngredients[ing.name]=ing.count*(fast.ingredients[ing.name]>0?(fast.awakeIngredients[ing.name]||0)/fast.ingredients[ing.name]:share);}
+   out.normalSlots=[0,0,0];
+   for(const ing of r.ingredients){const tagged=ing.name.startsWith('枠:');const slot=tagged?Number(ing.name.split(':')[1]):0;const key=tagged?ing.name.split(':')[2]:ing.name;if(tagged)out.normalSlots[slot-1]+=ing.count;if(ing.count<=0||(tagged&&valid[i].missingSlots.includes(slot)))continue;out.ingredients[key]=(out.ingredients[key]||0)+ing.count;out.awakeIngredients[key]=(out.awakeIngredients[key]||0)+ing.count*(fast.ingredients[key]>0?(fast.awakeIngredients[key]||0)/fast.ingredients[key]:share);}
    out.energyNote={...out.energyNote,healingSkillAmountPerDay:r.skillEnergyForEveryone+r.skillEnergizingCheer,skillCount:r.skillCount,awakeShareEstimated:true,recoveryPerDayEstimated:true};
    return out;
   });
@@ -187,4 +189,22 @@ export function production(members, dataOrSettings, settingsOrOptions={}, option
  }
  const n=sum(Object.values(total.ingredients));total.awakeShare=n?Math.min(1,sum(Object.values(total.awakeIngredients))/n):0;
  return {...total,members:results,total,excluded:entries.filter(x=>!x.iv).map(x=>({uid:x.p.uid??null,species:x.p.species,reason:x.reason})),mode};
+}
+
+// PokemonStrength は同名の食材も ing1/2/3 の枠別に返す。未入力分だけ引く。
+function knownIngredients(r,missingSlots) {
+ const counts=new Map(r.ingredients.map(x=>[x.name,{...x}]));
+ for(const slot of missingSlots){const ing=r[`ing${slot}`];if(ing&&counts.has(ing.name))counts.get(ing.name).count-=ing.produced||0;}
+ return [...counts.values()].map(x=>({...x,count:Math.max(0,x.count)}));
+}
+
+// 模擬の袋では個数・確率・所持枠を保ったまま空欄の枠を別集計する。
+// ミュウを含む内部cloneにも対応し、この同期呼出しのfinallyで必ず元へ戻す。
+function simulateKnownSlots(entries,param,options) {
+ const missing=new WeakMap(entries.map(x=>[x.iv,x.missingSlots]));
+ const clone=PokemonIv.prototype.clone,bag=PokemonIv.prototype.getBagUsagePerHelpDetail;
+ PokemonIv.prototype.clone=function(...args){const iv=clone.apply(this,args);if(missing.has(this))missing.set(iv,missing.get(this));return iv;};
+ PokemonIv.prototype.getBagUsagePerHelpDetail=function(...args){return bag.apply(this,args).map(x=>missing.has(this)&&x.ingSlotIndex>=0?{...x,name:`枠:${x.ingSlotIndex+1}:${x.name}`}:x);};
+ try{return withSeed(options.seed??1,()=>simulateTeam(entries.map(x=>({iv:x.iv,sneakySnacking:false})),param,Math.max(1,Math.floor(number(options.iterations,1000)))));}
+ finally{PokemonIv.prototype.clone=clone;PokemonIv.prototype.getBagUsagePerHelpDetail=bag;}
 }

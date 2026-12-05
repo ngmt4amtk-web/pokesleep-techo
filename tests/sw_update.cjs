@@ -9,8 +9,10 @@ const currentApp=path.join(repo,'app');
 let oldApp,upgraded=false,browser;
 const server=http.createServer(async(req,res)=>{
  try{
-  const root=upgraded?currentApp:oldApp;
   let file=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+  const legacy=file.startsWith('/legacy/');
+  const root=legacy?oldApp:(upgraded?currentApp:oldApp);
+  if(legacy)file=file.slice('/legacy'.length);
   file=path.resolve(root,'.'+file+(file.endsWith('/')?'index.html':''));
   if(!file.startsWith(root+path.sep))throw Error('outside app');
   const body=await fs.readFile(file);
@@ -60,7 +62,7 @@ const server=http.createServer(async(req,res)=>{
  assert.equal(after.app,'pokesleep-techo');
  assert.deepEqual(after.pokemon,before.pokemon);assert.deepEqual(after.logs,before.logs);
  await page.locator('.box-list').getByText(nickname,{exact:true}).waitFor();
- assert.deepEqual(await page.evaluate(()=>caches.keys()),[require('fs').readFileSync(require('path').join(__dirname,'..','app','sw.js'),'utf8').match(/const CACHE='([^']+)'/)[1]]);
+ assert.deepEqual((await page.evaluate(()=>caches.keys())).sort(),['pokesleep-nana-v3',require('fs').readFileSync(require('path').join(__dirname,'..','app','sw.js'),'utf8').match(/const CACHE='([^']+)'/)[1]].sort());
  const updatedSpecies=await page.evaluate(async()=>{
   const response=await fetch('./data/pokemon.json');
   return (await response.json()).find(p=>p.key==='Pikachu (Low Key)').nameJa;
@@ -72,5 +74,10 @@ const server=http.createServer(async(req,res)=>{
  await page.locator('[data-tab=calc]').click();await page.locator('#weekly-menu tbody tr').nth(20).waitFor({timeout:30000});
  assert.equal(await page.locator('#weekly-menu tbody tr').count(),21,'更新後のWorkerと献立が動く');
 
+ assert.ok(await page.evaluate(async()=>!!await (await caches.open('pokesleep-nana-v3')).match('./js/app.js')),'旧版のキャッシュを保持');
+ const legacyPage=await context.newPage();
+ await legacyPage.goto(`http://127.0.0.1:${server.address().port}/legacy/`,{waitUntil:'networkidle'});
+ await legacyPage.locator('.box-list').getByText(nickname,{exact:true}).waitFor();
+ assert.deepEqual(await state(),before,'別パスの旧版を開いても前のデータを保持');
  console.log('サービスワーカー更新: 690a506→更新帯→押下再読み込み・登録データ保持 exit 0');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(browser)await browser.close();server.close();});

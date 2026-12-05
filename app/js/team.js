@@ -1,3 +1,4 @@
+import {inputAssumptions} from './assumptions.js';
 import { production, toPokemonIv } from './engine.js';
 import { planWeek } from './cooking.js';
 
@@ -23,7 +24,7 @@ export function recommendTeams(box,data,settings={}, {timeBudgetMs=2500,seed=1,o
  let rng=seed>>>0;
  const random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296;};
  // 実時間で途中終了すると同じseedでも答えが変わるため、予算を評価回数に換算する。
- const budget=Math.max(1,Math.floor(timeBudgetMs/8));
+ const budget=Math.max(1,Math.floor(timeBudgetMs/32));
  const keyOf=ids=>[...ids].sort((a,b)=>a-b).join(',');
  function score(ids){
   const key=keyOf(ids);
@@ -83,13 +84,13 @@ export function recommendTeams(box,data,settings={}, {timeBudgetMs=2500,seed=1,o
  // 中身が同じ編成（同じ種・並び・サブスキルの子の入れ替えだけ）は1つにまとめる。
  const seenTeams=new Set();
  const finalists=pool.sort((a,b)=>b.fastTotal-a.fastTotal||keyOf(a.ids).localeCompare(keyOf(b.ids))).filter(x=>{const sig=x.ids.map(i=>signatures[i]).sort().join('|');if(seenTeams.has(sig))return false;seenTeams.add(sig);return true;}).slice(0,5);
- // fast順位を保持する。模擬の揺れで探索の勝者を入れ替えない。
+ // 上位5組の最終値を同じseedで求め、precise順位で返す。
  const results=finalists.map((x,i)=>{
   onProgress?.(`有力な編成を詳しく計算しています（${i+1}／${finalists.length}組）`);
   const t=weekTotal(x.members,data,settings,{mode:'precise',beamWidth:48,iterations:1000,seed});
-  return {...x,arr:x.members,t,total:t.total,missingIngredients:x.members.filter(p=>toPokemonIv(p,data).missingSlots.length).map(p=>({uid:p.uid??null,label:'並び未入力'})),candidateCount:count,candidateUids:candidates.map(p=>p.uid??null),evaluatedTeams:pool.length,seed};
+  return {...x,arr:x.members,t,total:t.total,assumptions:x.members.flatMap(p=>inputAssumptions(p,data).map(note=>({uid:p.uid,species:p.species,note}))),missingIngredients:x.members.filter(p=>toPokemonIv(p,data).missingSlots.length).map(p=>({uid:p.uid??null,label:'並び未入力'})),candidateCount:count,candidateUids:candidates.map(p=>p.uid??null),evaluatedTeams:pool.length,seed};
  });
- return results.slice(0,3);
+ return rankFinalists(results);
 }
 
 // 個体比較では料理を直接選ばず、同じ単価で仲間の増分を比べる。
@@ -98,3 +99,5 @@ export function fastTeamValue(members,data,settings,prices) {
  const values=output.members.map(p=>p.berry+p.skillStrength+Object.entries(p.ingredients).reduce((s,[key,n])=>s+n*(prices[key]||0),0));
  return {values,total:values.reduce((a,b)=>a+b,0),production:output};
 }
+
+export const rankFinalists = results => results.sort((a,b)=>b.total-a.total||a.ids.join(",").localeCompare(b.ids.join(","))).slice(0,3);
