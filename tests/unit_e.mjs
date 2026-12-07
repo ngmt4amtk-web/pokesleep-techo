@@ -7,7 +7,7 @@ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,`${a} != ${b}`);
 // 点検全文には5体の入力が無いため、既存の実データ試験（seed 7）の最初の5体を固定。
 const inputs=[['ガラガラ',66,['あったかジンジャー','リラックスカカオ','あったかジンジャー']],['パンプジン（おおだましゅ）',44,['ずっしりカボチャ','ずっしりカボチャ','ほっこりポテト']],['パーモット',51,['リラックスカカオ','モーモーミルク','モーモーミルク']],['ムシャーナ',61,['モーモーミルク','モーモーミルク','めざましコーヒー']],['ネイティ',49,['とくせんエッグ','リラックスカカオ','とくせんリンゴ']]];
 const team=inputs.map(([species,level,ingredients],i)=>({uid:`実データ${i}`,species,level,ingredients,nature:'まじめ',subskills:[],skillLevel:3}));
-const settings={island:'シアンの砂浜',genre:'カレー',potSize:30,recipeLevel:10,fieldBonus:0};
+const settings={startMode:'steady',island:'シアンの砂浜',genre:'カレー',potSize:30,recipeLevel:10,fieldBonus:0};
 for(const mode of ['fast','precise']){
  const t=weekTotal(team,data,settings,{mode});
  assert.equal(t.cooking.converged,false);assert.equal(t.cooking.week,8);

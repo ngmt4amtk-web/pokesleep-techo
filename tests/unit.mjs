@@ -55,6 +55,6 @@ try {
   console.log(`unit: 60体のおすすめ編成 ${elapsed.toFixed(1)} ms`);
   const original=imported.state;
   const roundtrip=importJSON(JSON.stringify(original),data,empty(),'replace').state;
-  assert.deepEqual(roundtrip,original);
+  assert.deepEqual(roundtrip,{...original,settings:{...original.settings,startMode:'empty'}});
   console.log('unit: 全項目成功');
 } catch(e) { console.error('unit: 失敗:', e.stack || e); process.exitCode=1; }

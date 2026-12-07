@@ -7,7 +7,7 @@ export const recommendationCookingOptions={beamWidth:2,maxWeeks:2};
 
 export function weekTotal(members,data,settings={}, {mode='fast',beamWidth=48,maxWeeks=8,iterations=1000,seed=1,isEnergyAlwaysFull=false}={}) {
  const output=production(members,data,settings,{mode,iterations,seed,isEnergyAlwaysFull});
- const cooking=planWeek({production:output,data,settings,beamWidth,maxWeeks,startMode:settings.startMode||'steady'});
+ const cooking=planWeek({production:output,data,settings,beamWidth,maxWeeks,startMode:settings.startMode||'empty',...((settings.startMode||'empty')==='empty'?{startStock:settings.startStock}:{})});
  const berry=output.berry*7,skillStrength=output.skillStrength*7;
  return {total:berry+skillStrength+cooking.totals.sustainable,berry,skillStrength,cookingEnergy:cooking.totals.sustainable,production:output,cooking,mode};
 }
@@ -36,7 +36,7 @@ export function recommendTeams(box,data,settings={}, {timeBudgetMs=2500,seed=1,o
   const signature=arr.map(i=>signatures[i]).sort().join('|');
   if(!equivalentScores.has(signature)){
    const output=production(members,data,settings,{mode:'fast'});
-   const cooking=planWeek({production:output,data,settings,...recommendationCookingOptions,startMode:settings.startMode||'steady',details:false});
+   const cooking=planWeek({production:output,data,settings,...recommendationCookingOptions,startMode:settings.startMode||'empty',...((settings.startMode||'empty')==='empty'?{startStock:settings.startStock}:{}),details:false});
    equivalentScores.set(signature,7*(output.berry+output.skillStrength)+cooking.totals.sustainable);
   }
   const result={ids:arr,members,fastTotal:equivalentScores.get(signature)};cache.set(key,result);

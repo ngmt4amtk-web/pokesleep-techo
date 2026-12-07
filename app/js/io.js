@@ -124,7 +124,10 @@ export function sanitizeJSON(text,data) {
   else{settings.randomFavorites=[...new Set(rawSettings.randomFavorites.map(v=>choice(v,types,'好きなタイプ')).filter(Boolean))].slice(0,3);if(rawSettings.randomFavorites.length>3)warn('好きなタイプは3つまで');}
  }
  for(const [name,min,max,def] of [['fieldBonus',0,100,0],['recipeLevel',1,70,30],['sleepScore',0,100,100],['targetLevel',1,100,60]])if(rawSettings[name]!==undefined){settings[name]=number(rawSettings[name],min,max,name);if(settings[name]==='')settings[name]=def;}
- for(const [name,choices] of [['expertEffect',['berry','ing','skill']],['startMode',['steady','empty']]])if(rawSettings[name]!==undefined)settings[name]=choice(rawSettings[name],choices,name)||choices[0];
+ for(const [name,choices] of [['expertEffect',['berry','ing','skill']],['startMode',['empty','steady']]])if(rawSettings[name]!==undefined)settings[name]=choice(rawSettings[name],choices,name)||choices[0];
+ if(rawSettings.startMode===undefined)settings.startMode='empty';
+ if(rawSettings.bagLimit!==undefined)settings.bagLimit=rawSettings.bagLimit===0?0:number(rawSettings.bagLimit,1,9999,'食材の袋の上限');
+ if(rawSettings.startStock!==undefined){settings.startStock={};const stock=rawSettings.startStock;if(!stock||typeof stock!=='object'||Array.isArray(stock))warn('月曜の食材');else for(const [key,value] of Object.entries(stock)){if(!data.ingredients.some(x=>x.key===key)){warn('知らない食材');continue;}const n=number(value,0,9999,'月曜の食材');if(n!=='')settings.startStock[key]=n;}}
  if(rawSettings.recipeLevels!==undefined){settings.recipeLevels={};for(const r of data.recipes){const v=rawSettings.recipeLevels?.[r.key];if(v!==undefined){const n=number(v,1,70,'料理ごとのレベル');if(n)settings.recipeLevels[r.key]=n;}}}
  const pokemon=[];
  for(const [i,p] of obj.pokemon.entries()){

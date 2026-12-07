@@ -18,8 +18,8 @@ close(exact.totals.total,steady.totals.total);
 const penalty=Math.max(0,(steady.startStock.a||0)-(steady.endStock.a||0))*500+Math.max(0,(steady.startStock.b||0)-(steady.endStock.b||0))*800;
 close(steady.totals.sustainable,steady.totals.total-penalty);
 const declining=planWeek({production:{ingredients:{}},data:fake,settings:{potSize:30,recipeLevel:1},startMode:'empty',startStock:{a:20,b:10}});
-assert.equal(declining.converged,false);assert.equal(declining.declining,true);assert.match(declining.notes.join(''),/在庫が週ごとに減っていく/);
-close(declining.totals.sustainable,declining.totals.total-20*500-10*800);
+assert.equal(declining.converged,true);assert.equal(declining.declining,false);assert.doesNotMatch(declining.notes.join(''),/在庫が週ごとに減っていく/);
+close(declining.totals.sustainable,declining.totals.total);
 console.log(`依頼D 1: A16・B11・昼20%・鍋20: converged=${steady.converged}、開始/終了 ${JSON.stringify(steady.startStock)}/${JSON.stringify(steady.endStock)}`);
 const extras={...fake,recipes:[fake.recipes[0],{key:'b40',genre:'curry',total:40,baseEnergy:100000,ingredients:[{key:'b',amount:40}]}]};
 for(const startMode of ['empty','steady']){
@@ -33,7 +33,7 @@ const saved=planWeek({production:{ingredients:{}},data:saving,settings:{potSize:
 close(271.48+9.2*1.1,281.6);assert.ok(saved.totals.total>=286.2-1e-6);
 assert.ok(saved.meals.some(m=>m.day!=='日'&&m.recipeKey&&Object.keys(m.extraIngredients).length===0));
 const mixed=planWeek({production:{ingredients:{}},data:{...saving,recipes:[]},settings:{potSize:2},startMode:'empty',startStock:{b:1}});
-close(mixed.totals.total,9.2*1.6);assert.equal(mixed.converged,false,'追加専用の食材を取り崩しても継続不可');
+close(mixed.totals.total,9.2*1.6);assert.equal(mixed.converged,true,'空の袋からの1週は在庫を使っても減点しない');
 console.log(`依頼D 3: 追加なしで日曜へ残す ${saved.totals.total.toFixed(1)} >= 286.2、ごちゃまぜも日曜まで保存`);
 close(tastyTransition([[.7,1]],1,.1).chance,.8);close(tastyTransition([[.7,1]],1,.3).chance,1);
 console.log('依頼D 4: 上乗せ上限で平日0.8・日曜1.0');

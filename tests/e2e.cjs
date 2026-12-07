@@ -67,12 +67,14 @@ async function main() {
   await shotNew('編成と料理-初期');
   await p.locator('#weekly-menu-details>summary').click();
   assert.equal(await p.locator('#weekly-menu').isVisible(),true,'開くと21食を表示');
-  assert.match(await p.locator('#start-explanation').innerText(),/何週も続けて落ち着いた週|週目の試算/);
+  assert.match(await p.locator('#start-explanation').innerText(),/空の袋から/,'第8版 始め方の既定は空の袋から');
   const totalText=await p.locator('.weekly-summary').innerText();for(const word of ['料理レベル','大成功','日曜','追加食材'])assert.ok(totalText.includes(word),'段3 '+word);
   const sizes=await p.evaluate(()=>[parseFloat(getComputedStyle(document.querySelector('.weekly-total')).fontSize),parseFloat(getComputedStyle(document.querySelector('.weekly-summary h3')).fontSize)]);assert.ok(sizes[0]<=sizes[1]*1.5,'段3 合計の大きさ');
-  await p.locator('#advanced-settings>summary').click();await p.locator('[name=startMode]').selectOption('empty');
-  await p.locator('#weekly-menu[data-start-mode=empty]').waitFor({state:'attached',timeout:30000});assert.equal(await p.locator('#weekly-menu tbody tr').count(),21);
-  assert.match(await p.locator('#start-explanation').innerText(),/空の袋から/,'段2 表を出し直す');
+  await p.locator('#advanced-settings>summary').click();await p.locator('[name=startMode]').selectOption('steady');
+  await p.locator('#weekly-menu[data-start-mode=steady]').waitFor({state:'attached',timeout:30000});assert.equal(await p.locator('#weekly-menu tbody tr').count(),21);
+  assert.match(await p.locator('#start-explanation').innerText(),/何週も続けて落ち着いた週|週目の試算/,'段2 表を出し直す');
+  await p.locator('[name=startMode]').selectOption('empty');
+  await p.locator('#weekly-menu[data-start-mode=empty]').waitFor({state:'attached',timeout:30000});assert.match(await p.locator('#start-explanation').innerText(),/空の袋から/);
   assert.equal(await p.locator('[name=expertEffect]').count(),0,'段4 通常島にEX設定なし');
   await p.locator('#calc-form [name=island]').selectOption('ワカクサ本島 EX');await p.locator('[name=expertEffect]').waitFor();
   await p.locator('.weekly-total').waitFor({timeout:30000});const beforeEX=await p.locator('.weekly-total').innerText();

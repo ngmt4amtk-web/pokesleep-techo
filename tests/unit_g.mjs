@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {planWeek,weekStartExplanation} from '../app/js/cooking.js';
+import {weekTotal} from '../app/js/team.js';
+import {importJSON} from '../app/js/io.js';
+const data=Object.fromEntries(await Promise.all(['pokemon','meta','ingredients','recipes','fields'].map(async n=>[n,JSON.parse(await readFile(new URL(`../app/data/${n}.json`,import.meta.url)))])));
+const fake={ingredients:[{key:'a',value:1},{key:'b',value:2}],recipes:[{key:'breakfast',nameJa:'朝ご飯',genre:'curry',total:2,baseEnergy:100,ingredients:[{key:'a',amount:2}]}]};
+const args={production:{ingredients:{a:100,b:100},awakeShare:.5},data:fake,settings:{potSize:3,recipeLevel:1},startMode:'empty'};
+const unlimited=planWeek(args),limited=planWeek({...args,settings:{...args.settings,bagLimit:5}}),large=planWeek({...args,settings:{...args.settings,bagLimit:9999}});
+assert.ok(Object.values(limited.endStock).reduce((a,b)=>a+b,0)<=5+1e-8);assert.ok(limited.lostToBag>0);assert.ok(limited.totals.total<=unlimited.totals.total);assert.equal(large.totals.total,unlimited.totals.total);
+const stock=planWeek({production:{ingredients:{}},data:fake,settings:{potSize:2,recipeLevel:1},startMode:'empty',startStock:{a:42}});
+assert.equal(stock.meals[0].recipeKey,'breakfast');assert.equal(stock.declining,false);assert.equal(stock.totals.sustainable,stock.totals.total);assert.match(weekStartExplanation(stock,'empty',true),/月曜の朝に袋にある食材/);
+const sample=JSON.parse(await readFile(new URL('../app/samples/sample.json',import.meta.url)));
+const key=data.ingredients[0].key,original={...sample,settings:{...sample.settings,bagLimit:100,startStock:{[key]:4}}};
+const round=importJSON(JSON.stringify(original),data,sample,'replace').state;assert.equal(round.settings.bagLimit,100);assert.deepEqual(round.settings.startStock,{[key]:4});
+for(const bad of [-1,'abc']){const result=importJSON({...original,settings:{...original.settings,bagLimit:bad,startStock:{[key]:bad}}},data,sample,'replace');assert.equal(result.state.settings.bagLimit,'');assert.deepEqual(result.state.settings.startStock,{});assert.ok(result.warnings.length);}
+const badKey=importJSON({...original,settings:{...original.settings,startStock:{unknown:1}}},data,sample,'replace');assert.deepEqual(badKey.state.settings.startStock,{});assert.ok(badKey.warnings.length);
+const base={potSize:3,recipeLevel:1,startStock:{[key]:4}};assert.deepEqual(weekTotal([],data,base),weekTotal([],data,{...base,startMode:'empty'}));
+const real=Object.fromEntries(['ingredients','recipes'].map(n=>[n,data[n]]));const bagged={data:real,settings:{genre:'デザート',potSize:3,bagLimit:2},production:{ingredients:{apple:.3,herb:.4},awakeShare:.65}};const steadyBag=planWeek({...bagged,startMode:'steady'});const nextBag=planWeek({...bagged,startMode:'empty',startStock:steadyBag.endStock,startSkillState:steadyBag.endSkillState});const keys=new Set([...Object.keys(steadyBag.startStock),...Object.keys(steadyBag.endStock)]);assert.ok(keys.has('herb'));assert.ok(!steadyBag.converged||[...keys].every(k=>Math.abs((steadyBag.endStock[k]||0)-(steadyBag.startStock[k]||0))<=.5),'袋の上限ありは、レシピに使わない食材も落ち着いてから収束とする');void nextBag;
+console.log('unit_g: 袋の上限・開始在庫・JSON・既定を確認');

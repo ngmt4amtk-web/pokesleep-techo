@@ -129,7 +129,7 @@ const roundtrip=importCSV(exportedCSV,data,empty(),'replace');
 assert.deepEqual(roundtrip.warnings,[]);
 assert.deepEqual(roundtrip.state.pokemon.map(p=>p.species),roster.pokemon.map(p=>p.species));
 assert.deepEqual(roundtrip.state.pokemon.map(p=>p.ingredients),roster.pokemon.map(p=>p.ingredients));
-assert.deepEqual(importJSON(sample,data,empty(),'replace').state,{...sample,app:'pokesleep-techo'});
+assert.deepEqual(importJSON(sample,data,empty(),'replace').state,{...sample,app:'pokesleep-techo',settings:{...sample.settings,startMode:'empty'}});
 console.log('unit_io_v3: 型・範囲・参照・衝突・0体保護・CSV物理行・にとよん見出し 全成功');
 
-assert.deepEqual(importJSON({...sample,app:'pokesleep-nana'},data,empty(),'replace').state,{...sample,app:'pokesleep-techo'});
+assert.deepEqual(importJSON({...sample,app:'pokesleep-nana'},data,empty(),'replace').state,{...sample,app:'pokesleep-techo',settings:{...sample.settings,startMode:'empty'}});
